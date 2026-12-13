@@ -1,0 +1,20 @@
+# Dependencies and build output (frontend and backend)
+node_modules/
+dist/
+build/
+
+# Environment files and secrets - never commit real values.
+# Covers .env at the root AND backend/.env; the .env.example files
+# (variable names only) stay committed.
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+*.local
+
+# Logs and OS files
+*.log
+.DS_Store

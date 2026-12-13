@@ -1,0 +1,85 @@
+-- =====================================================================
+-- Demo seed: 3 fictional Moroccan agencies, 15 vehicles.
+-- All names, plates and prices are invented demo data - no real agency,
+-- no real person. Safe to re-run: fixed UUIDs + ON CONFLICT DO NOTHING.
+--
+-- No user accounts here: demo accounts are created by
+-- backend/scripts/create-demo-users.js (passwords from the environment).
+-- No vehicle photo rows: photo files do not exist yet, so we do not
+-- pretend they do. Photos are uploaded in the catalogue phase.
+-- Vehicle documents have expiry dates only; storage_path stays null
+-- until real uploads exist.
+-- =====================================================================
+
+insert into agencies (id, name, slug, city, status, currency, language, timezone) values
+  ('a0000000-0000-4000-8000-000000000001', 'Casa Wheels Location', 'casa-wheels', 'Casablanca', 'approved', 'MAD', 'fr', 'Africa/Casablanca'),
+  ('a0000000-0000-4000-8000-000000000002', 'Sahara Drive Location', 'sahara-drive', 'Agadir', 'approved', 'MAD', 'fr', 'Africa/Casablanca'),
+  ('a0000000-0000-4000-8000-000000000003', 'Medina Rent Cars', 'medina-rent', 'Marrakech', 'approved', 'MAD', 'fr', 'Africa/Casablanca')
+on conflict (id) do nothing;
+
+-- Defaults: min age 21, licence 2 years, free cancellation 48h,
+-- 250 km/day included, extra km 2 MAD, 120 min buffer between rentals
+-- (enforced in catalogue search; booking endpoint in Phase 4),
+-- pending holds expire after 24h.
+insert into agency_settings
+  (agency_id, deposit_default, min_driver_age, min_license_years,
+   cancellation_free_hours, included_km_per_day, extra_km_price,
+   buffer_minutes, hold_expiry_hours, auto_confirm) values
+  ('a0000000-0000-4000-8000-000000000001', 5000, 21, 2, 48, 250, 2.00, 120, 24, false),
+  ('a0000000-0000-4000-8000-000000000002', 5000, 21, 2, 48, 300, 1.50, 120, 24, true),
+  ('a0000000-0000-4000-8000-000000000003', 8000, 23, 3, 72, 200, 3.00, 180, 12, false)
+on conflict (agency_id) do nothing;
+
+insert into branches (id, agency_id, name, city, address, phone) values
+  ('30000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Casa Wheels - Centre', 'Casablanca', 'Boulevard Mohammed V (adresse fictive)', '+212600000001'),
+  ('30000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'Casa Wheels - Aeroport', 'Casablanca', 'Aeroport Mohammed V (adresse fictive)', '+212600000002'),
+  ('30000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000002', 'Sahara Drive - Marina', 'Agadir', 'Marina d''Agadir (adresse fictive)', '+212600000003'),
+  ('30000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000003', 'Medina Rent - Gueliz', 'Marrakech', 'Avenue Mohammed V, Gueliz (adresse fictive)', '+212600000004')
+on conflict (id) do nothing;
+
+insert into categories (id, agency_id, name) values
+  ('20000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', 'Economique'),
+  ('20000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', 'Compacte'),
+  ('20000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', 'SUV'),
+  ('20000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000002', 'Economique'),
+  ('20000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000002', 'SUV'),
+  ('20000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000003', 'Compacte'),
+  ('20000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000003', 'Prestige')
+on conflict (id) do nothing;
+
+-- Prices in MAD/day, deposits in MAD. Plates are fictional.
+insert into vehicles
+  (id, agency_id, branch_id, category_id, brand, model, year, plate_number,
+   transmission, fuel, seats, daily_price, deposit, status, published) values
+  -- Casa Wheels, Casablanca
+  ('10000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'Dacia', 'Logan', 2023, '48291-A-6', 'manual', 'diesel', 5, 250, 5000, 'active', true),
+  ('10000000-0000-4000-8000-000000000002', 'a0000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', 'Renault', 'Clio', 2024, '51734-B-6', 'manual', 'petrol', 5, 300, 6000, 'active', true),
+  ('10000000-0000-4000-8000-000000000003', 'a0000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', 'Hyundai', 'Accent', 2023, '39012-A-6', 'automatic', 'petrol', 5, 320, 6000, 'active', true),
+  ('10000000-0000-4000-8000-000000000004', 'a0000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003', 'Dacia', 'Duster', 2024, '62458-C-6', 'manual', 'diesel', 5, 450, 8000, 'active', true),
+  ('10000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000003', 'Volkswagen', 'T-Roc', 2023, '70193-B-6', 'automatic', 'petrol', 5, 550, 10000, 'active', true),
+  -- Sahara Drive, Agadir
+  ('10000000-0000-4000-8000-000000000006', 'a0000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000004', 'Kia', 'Picanto', 2023, '21567-A-33', 'manual', 'petrol', 5, 220, 4000, 'active', true),
+  ('10000000-0000-4000-8000-000000000007', 'a0000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000004', 'Dacia', 'Sandero', 2024, '30842-B-33', 'manual', 'petrol', 5, 260, 5000, 'active', true),
+  ('10000000-0000-4000-8000-000000000008', 'a0000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000005', 'Hyundai', 'Tucson', 2024, '45901-C-33', 'automatic', 'diesel', 5, 650, 10000, 'active', true),
+  ('10000000-0000-4000-8000-000000000009', 'a0000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000005', 'Toyota', 'RAV4', 2023, '51276-A-33', 'automatic', 'hybrid', 5, 700, 12000, 'active', true),
+  ('10000000-0000-4000-8000-000000000010', 'a0000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000004', 'Peugeot', '208', 2024, '60318-B-33', 'manual', 'petrol', 5, 320, 6000, 'active', true),
+  -- Medina Rent, Marrakech
+  ('10000000-0000-4000-8000-000000000011', 'a0000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000006', 'Toyota', 'Corolla', 2024, '73452-A-26', 'automatic', 'hybrid', 5, 450, 8000, 'active', true),
+  ('10000000-0000-4000-8000-000000000012', 'a0000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000006', 'Volkswagen', 'Golf', 2023, '81964-B-26', 'automatic', 'petrol', 5, 500, 10000, 'active', true),
+  ('10000000-0000-4000-8000-000000000013', 'a0000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000007', 'Mercedes-Benz', 'Classe C', 2023, '90217-C-26', 'automatic', 'diesel', 5, 1200, 20000, 'active', true),
+  ('10000000-0000-4000-8000-000000000014', 'a0000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000007', 'Range Rover', 'Evoque', 2024, '14583-A-26', 'automatic', 'diesel', 5, 1500, 25000, 'active', true),
+  ('10000000-0000-4000-8000-000000000015', 'a0000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000006', 'Dacia', 'Jogger', 2024, '26749-B-26', 'manual', 'diesel', 7, 400, 7000, 'active', true)
+on conflict (id) do nothing;
+
+-- Insurance + technical inspection expiry dates in the future for every
+-- seeded vehicle, so the public catalogue shows them. File paths stay
+-- null until uploads exist.
+insert into vehicle_documents (vehicle_id, type, expires_at)
+select v.id, d.type, (current_date + d.days)
+from vehicles v
+cross join (values
+  ('insurance'::vehicle_document_type, 300),
+  ('technical_inspection'::vehicle_document_type, 240)
+) as d(type, days)
+where v.id::text like '10000000-%'
+on conflict (vehicle_id, type) do nothing;

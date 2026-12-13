@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+/*
+ * Sayara design tokens. Warm paper, deep green ink, one sand accent.
+ * Flat colour and hairlines only: no gradients, no glass, no glow.
+ * See docs/DESIGN.md for the rationale and contrast ratios.
+ */
+@theme {
+  --color-paper: #f7f3ec;
+  --color-paper-deep: #efe7d8;
+  --color-surface: #fffdf8;
+  --color-ink: #1b1f1c;
+  --color-muted: #55615a;
+  --color-green: #123b2f;
+  --color-green-deep: #0c2b21;
+  --color-sand: #c98a2d;
+  --color-sand-ink: #8a5a14;
+  --color-sand-pale: #e9d9b8;
+  --color-line: #ddd2bd;
+  --color-line-dark: #2a4a3e;
+  --color-danger: #7a1f1f;
+  --color-danger-bg: #f6e8e2;
+  --color-success-bg: #e6eee4;
+  --color-warning-bg: #f3e8cf;
+
+  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-paper font-sans text-ink antialiased;
+}
+
+::selection {
+  background: var(--color-sand-pale);
+  color: var(--color-green-deep);
+}
+
+/* One visible focus treatment everywhere: sand ring, offset on paper. */
+:focus-visible {
+  outline: 2px solid var(--color-sand-ink);
+  outline-offset: 2px;
+}

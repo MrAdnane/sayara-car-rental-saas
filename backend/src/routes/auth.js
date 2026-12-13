@@ -1,0 +1,154 @@
+// Authentication routes: register, login, current user.
+//
+// New accounts are ALWAYS clients. The role is never read from the
+// request body, because the body is controlled by the person signing
+// up: trusting it would let anyone register as super_admin.
+
+import { Router } from "express";
+import bcrypt from "bcryptjs";
+import { ApiError, asyncHandler } from "../utils/http.js";
+import {
+  cleanEmail,
+  requireText,
+  validateEmail,
+  validateOptionalPhone,
+  validatePassword,
+} from "../utils/validation.js";
+import { signToken } from "../middleware/auth.js";
+
+function publicUser(row) {
+  return {
+    id: row.id,
+    full_name: row.full_name,
+    email: row.email,
+    phone: row.phone,
+    role: row.role,
+  };
+}
+
+/** The signed-in user plus their agency membership (if any). */
+export async function loadMe(db, userId) {
+  const { rows } = await db.query(
+    `select u.id, u.full_name, u.email, u.phone, u.role,
+            m.agency_id, m.role as member_role,
+            a.id as a_id, a.name as a_name, a.slug as a_slug,
+            a.city as a_city, a.status as a_status,
+            a.currency as a_currency, a.created_at as a_created_at
+     from users u
+     left join agency_members m on m.user_id = u.id
+     left join agencies a on a.id = m.agency_id and a.deleted_at is null
+     where u.id = $1
+     order by m.created_at
+     limit 1`,
+    [userId],
+  );
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  return {
+    user: publicUser(row),
+    membership: row.agency_id
+      ? {
+          agency_id: row.agency_id,
+          role: row.member_role,
+          agency: row.a_id
+            ? {
+                id: row.a_id,
+                name: row.a_name,
+                slug: row.a_slug,
+                city: row.a_city,
+                status: row.a_status,
+                currency: row.a_currency,
+                created_at: row.a_created_at,
+              }
+            : null,
+        }
+      : null,
+  };
+}
+
+export function createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth }) {
+  const router = Router();
+
+  router.post(
+    "/register",
+    asyncHandler(async (req, res) => {
+      const body = req.body ?? {};
+      const fullName = requireText(
+        body.full_name ?? body.fullName,
+        "Indiquez votre nom complet.",
+      );
+      const email = validateEmail(cleanEmail(body.email));
+      const password = validatePassword(body.password);
+      const phone = validateOptionalPhone(body.phone);
+      // body.role is deliberately ignored: see the file header.
+
+      const passwordHash = await bcrypt.hash(password, bcryptRounds);
+      let inserted;
+      try {
+        inserted = await db.query(
+          `insert into users (full_name, email, password_hash, phone, role)
+           values ($1, $2, $3, $4, 'client')
+           returning id, full_name, email, phone, role`,
+          [fullName, email, passwordHash, phone],
+        );
+      } catch (error) {
+        // Unique index on lower(email).
+        if (error.code === "23505") {
+          throw new ApiError(
+            409,
+            "Un compte existe déjà avec cet e-mail. Connectez-vous.",
+          );
+        }
+        throw error;
+      }
+
+      const user = inserted.rows[0];
+      res.status(201).json({
+        token: signToken(user.id, jwtSecret),
+        user: publicUser(user),
+        membership: null,
+      });
+    }),
+  );
+
+  router.post(
+    "/login",
+    asyncHandler(async (req, res) => {
+      const body = req.body ?? {};
+      const email = cleanEmail(body.email);
+      const password = typeof body.password === "string" ? body.password : "";
+      if (!email || !password) {
+        throw new ApiError(400, "E-mail et mot de passe requis.");
+      }
+
+      const { rows } = await db.query(
+        "select id, password_hash from users where lower(email) = $1",
+        [email],
+      );
+      const user = rows[0];
+      // Same message for unknown e-mail and wrong password, so the
+      // endpoint does not reveal which accounts exist.
+      const ok = user
+        ? await bcrypt.compare(password, user.password_hash)
+        : false;
+      if (!ok) {
+        throw new ApiError(401, "E-mail ou mot de passe incorrect.");
+      }
+
+      const me = await loadMe(db, user.id);
+      res.json({ token: signToken(user.id, jwtSecret), ...me });
+    }),
+  );
+
+  router.get(
+    "/me",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const me = await loadMe(db, req.user.id);
+      if (!me) throw new ApiError(401, "Session invalide ou expirée.");
+      res.json(me);
+    }),
+  );
+
+  return router;
+}
