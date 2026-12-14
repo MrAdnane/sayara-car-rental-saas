@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { VehicleSilhouette } from "../components/VehicleSilhouette";
+import { VehiclePhoto } from "../components/VehiclePhoto";
 import {
   Alert,
   Eyebrow,
@@ -16,7 +16,6 @@ import {
   formatMad,
   fuelLabel,
   rentalDays,
-  silhouetteKind,
   transmissionLabel,
   validateSearchDates,
 } from "../lib/catalogue";
@@ -27,6 +26,7 @@ import {
 import { searchInstants } from "../lib/catalogue";
 import { createReservation } from "../lib/reservationsApi";
 import { formatReservationDateTime } from "../lib/reservations";
+import { formatMileage } from "../lib/fleet";
 import type { Reservation } from "../lib/types";
 
 function SpecRow({ label, value }: { label: string; value: string }) {
@@ -226,14 +226,12 @@ export function VehicleDetail() {
           </p>
 
           <div className="mt-8 bg-paper-deep/70 px-6 pb-3 pt-6">
-            <VehicleSilhouette
-              kind={silhouetteKind(vehicle)}
-              className="h-auto w-full"
-            />
+            <VehiclePhoto vehicle={vehicle} />
           </div>
           <p className="mt-3 text-xs leading-relaxed text-muted">
-            Silhouette du modèle — les photos réelles de chaque véhicule
-            seront ajoutées par les agences.
+            {vehicle.photo_url
+              ? "Photo fournie par l'agence."
+              : "Silhouette du modèle — cette agence n'a pas encore ajouté de photo de ce véhicule."}
           </p>
 
           <h2 className="mt-12 font-display text-2xl font-semibold tracking-tight text-green-deep">
@@ -249,6 +247,14 @@ export function VehicleDetail() {
             <SpecRow
               label="Kilomètre supplémentaire"
               value={formatMad(Number(vehicle.extra_km_price))}
+            />
+            <SpecRow
+              label="Kilométrage du véhicule"
+              value={
+                vehicle.mileage_km > 0
+                  ? formatMileage(vehicle.mileage_km)
+                  : "Non renseigné"
+              }
             />
             <SpecRow label="Caution" value={formatMad(Number(vehicle.deposit))} />
             <SpecRow

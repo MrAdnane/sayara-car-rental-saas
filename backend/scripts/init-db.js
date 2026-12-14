@@ -1,9 +1,13 @@
 #!/usr/bin/env node
-// Initialise a FRESH PostgreSQL database: schema.sql, then seed.sql.
+// Initialise or update a PostgreSQL database.
 //
 // Usage (from the repo root):  npm run db:init
-// Needs DATABASE_URL in backend/.env. Safe to re-run: if the schema
-// already exists it only re-applies the seed (which is idempotent).
+// Needs DATABASE_URL in backend/.env. Safe to re-run, including on
+// the existing Neon database: the schema is only created on an empty
+// database, the Phase 5 migration is idempotent (adds the mileage /
+// photo columns if missing, rebuilds the public view, deletes
+// nothing), and the seed only inserts rows that do not exist yet.
+// Users, agencies, vehicles and reservations are preserved.
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -37,6 +41,13 @@ try {
   } else {
     console.log("ok - schéma déjà présent, on ne le recrée pas");
   }
+
+  const migration = await readFile(
+    join(backendDir, "db/phase5-migration.sql"),
+    "utf8",
+  );
+  await db.query(migration);
+  console.log("ok - migration Phase 5 (backend/db/phase5-migration.sql)");
 
   const seed = await readFile(join(backendDir, "db/seed.sql"), "utf8");
   await db.query(seed);

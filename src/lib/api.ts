@@ -1,14 +1,29 @@
 // Small fetch client for the Sayara Express API.
 //
-// The API address comes from VITE_API_URL (default: the local API on
-// port 4000). After login, the JWT returned by the API is kept in
-// localStorage and sent as "Authorization: Bearer <token>".
-// The API re-checks the role and agency from the database on every
-// request: the token only proves who you are.
+// API address, in order:
+//   1. VITE_API_URL when set (explicit override, any environment);
+//   2. local development: the Express API on port 4000;
+//   3. production build: "" — same origin. On Vercel the frontend
+//      and the /api/* function share one domain, so no address and
+//      no CORS configuration are needed. Do NOT set VITE_API_URL on
+//      Vercel (see docs/DEPLOYMENT.md).
+// After login, the JWT returned by the API is kept in localStorage
+// and sent as "Authorization: Bearer <token>". The API re-checks the
+// role and agency from the database on every request: the token
+// only proves who you are.
 
-const API_URL = (
-  import.meta.env.VITE_API_URL as string | undefined
-)?.replace(/\/$/, "") ?? "http://localhost:4000";
+export function resolveApiUrl(
+  envUrl: string | undefined,
+  isDev: boolean,
+): string {
+  if (envUrl !== undefined) return envUrl.replace(/\/$/, "");
+  return isDev ? "http://localhost:4000" : "";
+}
+
+const API_URL = resolveApiUrl(
+  import.meta.env.VITE_API_URL as string | undefined,
+  import.meta.env.DEV,
+);
 
 const TOKEN_KEY = "sayara_token";
 

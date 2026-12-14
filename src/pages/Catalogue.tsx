@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { VehicleSilhouette } from "../components/VehicleSilhouette";
+import { VehiclePhoto } from "../components/VehiclePhoto";
 import {
   Alert,
   Eyebrow,
@@ -18,7 +18,6 @@ import {
   formatMad,
   fuelLabel,
   rentalDays,
-  silhouetteKind,
   transmissionLabel,
   validateSearchDates,
   type CatalogueFilters,
@@ -44,10 +43,7 @@ function VehicleCard({
         aria-label={`${vehicle.brand} ${vehicle.model} à ${vehicle.city}, ${formatMad(Number(vehicle.daily_price))} par jour`}
       >
         <div className="bg-paper-deep/70 px-4 pb-2 pt-4">
-          <VehicleSilhouette
-            kind={silhouetteKind(vehicle)}
-            className="h-auto w-full"
-          />
+          <VehiclePhoto vehicle={vehicle} />
         </div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 pt-4">
           <h2 className="font-display text-2xl font-semibold tracking-tight text-green-deep group-hover:underline group-hover:decoration-sand group-hover:decoration-2 group-hover:underline-offset-4">

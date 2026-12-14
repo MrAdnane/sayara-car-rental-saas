@@ -8,7 +8,7 @@ export const openApiDocument = {
   openapi: "3.0.3",
   info: {
     title: "Sayara API",
-    version: "0.5.0",
+    version: "0.7.0",
     description:
       "API REST de Sayara, plateforme multi-agences de location de voitures au Maroc. " +
       "Les erreurs sont en français, au format { error: string }.",
@@ -231,6 +231,170 @@ export const openApiDocument = {
           403: { description: "Action interdite pour ce rôle" },
           404: { description: "Réservation introuvable (ou d'un autre client/agence)" },
           409: { description: "Transition impossible depuis le statut actuel" },
+        },
+      },
+    },
+    "/api/agences/vehicules": {
+      get: {
+        summary: "Ma flotte complète (non publiés inclus), agences et catégories",
+        security: bearer,
+        responses: {
+          200: { description: "Véhicules de mon agence, documents, entretiens à venir, compteurs" },
+          403: { description: "Aucune agence rattachée au compte" },
+        },
+      },
+      post: {
+        summary: "Ajouter un véhicule à mon agence (né non publié par défaut)",
+        security: bearer,
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["brand", "model", "year", "plate_number", "transmission", "fuel", "daily_price"],
+                properties: {
+                  brand: { type: "string" },
+                  model: { type: "string" },
+                  year: { type: "integer" },
+                  plate_number: { type: "string", example: "48291-A-6" },
+                  branch_id: { type: "string", format: "uuid", nullable: true },
+                  category_id: { type: "string", format: "uuid", nullable: true },
+                  transmission: { type: "string", enum: ["manual", "automatic"] },
+                  fuel: { type: "string", enum: ["petrol", "diesel", "hybrid", "electric"] },
+                  seats: { type: "integer" },
+                  mileage_km: { type: "integer" },
+                  photo_url: { type: "string", format: "uri", nullable: true, description: "Photo par URL uniquement, pas d'envoi de fichier" },
+                  daily_price: { type: "number" },
+                  deposit: { type: "number" },
+                  status: { type: "string", enum: ["active", "maintenance", "out_of_service"] },
+                  published: { type: "boolean", default: false },
+                  insurance_expires_at: { type: "string", format: "date", nullable: true },
+                  technical_inspection_expires_at: { type: "string", format: "date", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Véhicule créé dans mon agence (agency_id du corps ignoré)" },
+          400: { description: "Champs invalides" },
+          409: { description: "Plaque déjà utilisée dans mon agence" },
+        },
+      },
+    },
+    "/api/agences/vehicules/{id}": {
+      patch: {
+        summary: "Modifier mon véhicule (publication, prix, photo…)",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Véhicule mis à jour ; les réservations existantes gardent leur prix" },
+          400: { description: "Champs invalides" },
+          404: { description: "Véhicule introuvable (ou d'une autre agence)" },
+          409: { description: "Plaque déjà utilisée dans mon agence" },
+        },
+      },
+      delete: {
+        summary: "Supprimer mon véhicule (seulement sans aucune réservation)",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: {
+          200: { description: "Véhicule supprimé" },
+          404: { description: "Véhicule introuvable (ou d'une autre agence)" },
+          409: { description: "Historique de réservations : dépublier au lieu de supprimer" },
+        },
+      },
+    },
+    "/api/agences/vehicules/{id}/documents": {
+      put: {
+        summary: "Dates d'expiration assurance / contrôle technique (null = retirer)",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  insurance_expires_at: { type: "string", format: "date", nullable: true },
+                  technical_inspection_expires_at: { type: "string", format: "date", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          200: { description: "Documents mis à jour, catalogue recalculé immédiatement" },
+          404: { description: "Véhicule introuvable (ou d'une autre agence)" },
+        },
+      },
+    },
+    "/api/agences/vehicules/{id}/maintenance": {
+      get: {
+        summary: "Entretiens à venir de mon véhicule",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Blocs d'entretien" }, 404: { description: "Véhicule introuvable" } },
+      },
+      post: {
+        summary: "Bloquer une période d'entretien",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["starts_at", "ends_at", "reason"],
+                properties: {
+                  starts_at: { type: "string", format: "date-time" },
+                  ends_at: { type: "string", format: "date-time" },
+                  reason: { type: "string" },
+                  cost: { type: "number", nullable: true },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          201: { description: "Entretien créé, véhicule masqué du catalogue sur la période" },
+          400: { description: "Dates ou motif invalides" },
+          404: { description: "Véhicule introuvable (ou d'une autre agence)" },
+          409: { description: "Chevauche un entretien ou une réservation active" },
+        },
+      },
+    },
+    "/api/agences/vehicules/{id}/maintenance/{blockId}": {
+      delete: {
+        summary: "Retirer un bloc d'entretien",
+        security: bearer,
+        parameters: [
+          { name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+          { name: "blockId", in: "path", required: true, schema: { type: "string", format: "uuid" } },
+        ],
+        responses: { 200: { description: "Entretien retiré" }, 404: { description: "Véhicule ou entretien introuvable" } },
+      },
+    },
+    "/api/agences/alertes": {
+      get: {
+        summary: "Alertes de ma flotte (documents, non publiés, entretiens)",
+        security: bearer,
+        responses: {
+          200: { description: "Alertes calculées, triées par gravité ; aucun e-mail envoyé" },
+          403: { description: "Aucune agence rattachée au compte" },
         },
       },
     },

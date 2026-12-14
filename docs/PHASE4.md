@@ -101,4 +101,4 @@ Chaque création et chaque changement de statut sont écrits dans
   l'espace client et la boîte de réception de l'agence.
 - **Documents** : pas d'envoi de permis/pièce d'identité en ligne ;
   les originaux sont présentés à l'agence.
-- **Gestion des véhicules par l'agence** : Phase 5.
+- **Gestion des véhicules par l'agence** : faite en Phase 5 (voir PHASE5.md).

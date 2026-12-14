@@ -127,32 +127,6 @@ export function StatusBadge({ status }: { status: AgencyStatus }) {
   );
 }
 
-/**
- * Honest "not built yet" block. An editorial row with a hairline,
- * not a dashed placeholder card.
- */
-export function ComingSoonCard({
-  title,
-  phase,
-  children,
-}: {
-  title: string;
-  phase: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="border-t-2 border-green/70 pt-4">
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="font-display text-lg font-semibold text-green-deep">{title}</h2>
-        <span className="text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-sand-ink">
-          {phase}
-        </span>
-      </div>
-      <p className="mt-1.5 text-sm leading-relaxed text-muted">{children}</p>
-    </section>
-  );
-}
-
 /** A figure with a hairline above it. No box, no shadow. */
 export function StatCard({
   label,

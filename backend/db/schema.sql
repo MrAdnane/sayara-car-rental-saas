@@ -133,6 +133,10 @@ create table vehicles (
   transmission text not null check (transmission in ('manual', 'automatic')),
   fuel text not null check (fuel in ('petrol', 'diesel', 'hybrid', 'electric')),
   seats int not null default 5 check (seats between 2 and 12),
+  mileage_km int not null default 0 check (mileage_km >= 0),
+  -- Photo by URL only in Phase 5 (no upload storage provider yet).
+  -- Null means the catalogue shows the hand-drawn silhouette.
+  photo_url text check (photo_url is null or photo_url ~ '^https?://'),
   daily_price numeric(12, 2) not null check (daily_price > 0),
   deposit numeric(12, 2) not null default 0 check (deposit >= 0),
   status vehicle_status not null default 'active',
@@ -472,6 +476,8 @@ select
   v.brand,
   v.model,
   v.year,
+  v.mileage_km,
+  v.photo_url,
   v.transmission,
   v.fuel,
   v.seats,

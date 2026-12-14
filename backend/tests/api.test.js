@@ -734,3 +734,319 @@ describe("reservations (Phase 4)", () => {
     assert.equal(tooEarly.status, 409);
   });
 });
+
+describe("agency fleet management (Phase 5)", () => {
+  const CASA_BRANCH = "30000000-0000-4000-8000-000000000001";
+  const CASA_CATEGORY = "20000000-0000-4000-8000-000000000001";
+  const SAHARA_BRANCH = "30000000-0000-4000-8000-000000000003";
+  let vehicleId;
+  let spareVehicleId;
+
+  function dateOnly(daysFromNow) {
+    const date = new Date();
+    date.setDate(date.getDate() + daysFromNow);
+    return date.toISOString().slice(0, 10);
+  }
+
+  function vehicleBody(extra = {}) {
+    return {
+      brand: "Renault",
+      model: "Express",
+      year: 2024,
+      plate_number: "73120-B-6",
+      branch_id: CASA_BRANCH,
+      category_id: CASA_CATEGORY,
+      transmission: "manual",
+      fuel: "diesel",
+      seats: 5,
+      mileage_km: 32100,
+      photo_url: "https://example.com/express.jpg",
+      daily_price: 280,
+      deposit: 6000,
+      insurance_expires_at: dateOnly(200),
+      technical_inspection_expires_at: dateOnly(180),
+      ...extra,
+    };
+  }
+
+  async function catalogueIds() {
+    const { data } = await request(
+      "GET",
+      `/api/vehicules?depart=${iso(60)}&retour=${iso(63)}`,
+    );
+    return data.vehicles;
+  }
+
+  it("creates a vehicle in my agency, body agency_id ignored, born unpublished", async () => {
+    const { status, data } = await request("POST", "/api/agences/vehicules", {
+      token: casaToken,
+      body: vehicleBody({ agency_id: SAHARA }),
+    });
+    assert.equal(status, 201);
+    vehicleId = data.vehicle.id;
+    assert.equal(data.vehicle.agency_id, CASA);
+    assert.equal(data.vehicle.published, false);
+    assert.equal(data.vehicle.plate_number, "73120-B-6");
+    assert.equal(data.vehicle.documents.insurance.status, "ok");
+    assert.equal(data.vehicle.reservation_counts.total, 0);
+
+    // Unpublished: invisible in the public catalogue.
+    const vehicles = await catalogueIds();
+    assert.ok(!vehicles.some((v) => v.vehicle_id === vehicleId));
+
+    // But present in my fleet, with branches/categories for the form.
+    const fleet = await request("GET", "/api/agences/vehicules", {
+      token: casaToken,
+    });
+    assert.equal(fleet.status, 200);
+    assert.ok(fleet.data.vehicles.some((v) => v.id === vehicleId));
+    assert.ok(fleet.data.branches.length >= 2);
+    assert.ok(fleet.data.categories.length >= 1);
+
+    // Sahara's fleet does not contain Casa's vehicle.
+    const saharaFleet = await request("GET", "/api/agences/vehicules", {
+      token: saharaToken,
+    });
+    assert.ok(!saharaFleet.data.vehicles.some((v) => v.id === vehicleId));
+  });
+
+  it("publishing puts it in the catalogue, without plate, with photo and mileage", async () => {
+    const { status, data } = await request(
+      "PATCH",
+      `/api/agences/vehicules/${vehicleId}`,
+      { token: casaToken, body: { published: true } },
+    );
+    assert.equal(status, 200);
+    assert.equal(data.vehicle.published, true);
+
+    const vehicles = await catalogueIds();
+    const found = vehicles.find((v) => v.vehicle_id === vehicleId);
+    assert.ok(found, "published vehicle in catalogue");
+    assert.ok(!("plate_number" in found));
+    assert.equal(found.photo_url, "https://example.com/express.jpg");
+    assert.equal(found.mileage_km, 32100);
+  });
+
+  it("duplicate plate in my agency is a French 409; invalid fields are 400", async () => {
+    const duplicate = await request("POST", "/api/agences/vehicules", {
+      token: casaToken,
+      body: vehicleBody({ model: "Autre" }),
+    });
+    assert.equal(duplicate.status, 409);
+    assert.match(duplicate.data.error, /plaque/);
+
+    const invalid = await request("POST", "/api/agences/vehicules", {
+      token: casaToken,
+      body: vehicleBody({
+        plate_number: "99999-Z-9",
+        year: 1980,
+        daily_price: 0,
+        photo_url: "javascript:alert(1)",
+        branch_id: SAHARA_BRANCH,
+      }),
+    });
+    assert.equal(invalid.status, 400);
+
+    const foreignBranch = await request("POST", "/api/agences/vehicules", {
+      token: casaToken,
+      body: vehicleBody({
+        plate_number: "99998-Z-9",
+        branch_id: SAHARA_BRANCH,
+      }),
+    });
+    assert.equal(foreignBranch.status, 400);
+    assert.match(foreignBranch.data.error, /rattachement/);
+  });
+
+  it("cross-agency patch, delete, documents and maintenance are 404", async () => {
+    const patch = await request("PATCH", `/api/agences/vehicules/${vehicleId}`, {
+      token: saharaToken,
+      body: { daily_price: 1 },
+    });
+    assert.equal(patch.status, 404);
+    const del = await request("DELETE", `/api/agences/vehicules/${vehicleId}`, {
+      token: saharaToken,
+    });
+    assert.equal(del.status, 404);
+    const docs = await request(
+      "PUT",
+      `/api/agences/vehicules/${vehicleId}/documents`,
+      { token: saharaToken, body: { insurance_expires_at: dateOnly(-1) } },
+    );
+    assert.equal(docs.status, 404);
+    const maintenance = await request(
+      "POST",
+      `/api/agences/vehicules/${vehicleId}/maintenance`,
+      {
+        token: saharaToken,
+        body: { starts_at: iso(60), ends_at: iso(61), reason: "Sabotage" },
+      },
+    );
+    assert.equal(maintenance.status, 404);
+
+    // Price untouched by the attack.
+    const fleet = await request("GET", "/api/agences/vehicules", {
+      token: casaToken,
+    });
+    const mine = fleet.data.vehicles.find((v) => v.id === vehicleId);
+    assert.equal(mine.daily_price, 280);
+  });
+
+  it("expired insurance via the documents endpoint hides it from the catalogue", async () => {
+    const expired = await request(
+      "PUT",
+      `/api/agences/vehicules/${vehicleId}/documents`,
+      { token: casaToken, body: { insurance_expires_at: dateOnly(-1) } },
+    );
+    assert.equal(expired.status, 200);
+    assert.equal(expired.data.vehicle.documents.insurance.status, "expired");
+    assert.ok(!(await catalogueIds()).some((v) => v.vehicle_id === vehicleId));
+
+    const restored = await request(
+      "PUT",
+      `/api/agences/vehicules/${vehicleId}/documents`,
+      { token: casaToken, body: { insurance_expires_at: dateOnly(200) } },
+    );
+    assert.equal(restored.data.vehicle.documents.insurance.status, "ok");
+    assert.ok((await catalogueIds()).some((v) => v.vehicle_id === vehicleId));
+  });
+
+  it("a maintenance block hides it, overlaps are refused, removal restores", async () => {
+    const created = await request(
+      "POST",
+      `/api/agences/vehicules/${vehicleId}/maintenance`,
+      {
+        token: casaToken,
+        body: {
+          starts_at: iso(60),
+          ends_at: iso(63),
+          reason: "Vidange et pneus",
+          cost: 900,
+        },
+      },
+    );
+    assert.equal(created.status, 201);
+    const blockId = created.data.maintenance.id;
+    assert.ok(!(await catalogueIds()).some((v) => v.vehicle_id === vehicleId));
+
+    const overlap = await request(
+      "POST",
+      `/api/agences/vehicules/${vehicleId}/maintenance`,
+      {
+        token: casaToken,
+        body: { starts_at: iso(61), ends_at: iso(62), reason: "Autre" },
+      },
+    );
+    assert.equal(overlap.status, 409);
+
+    const removed = await request(
+      "DELETE",
+      `/api/agences/vehicules/${vehicleId}/maintenance/${blockId}`,
+      { token: casaToken },
+    );
+    assert.equal(removed.status, 200);
+    assert.ok((await catalogueIds()).some((v) => v.vehicle_id === vehicleId));
+  });
+
+  it("price change keeps the existing reservation snapshot; delete with history is 409", async () => {
+    const registered = await request("POST", "/api/auth/register", {
+      body: {
+        full_name: "Sara Idrissi",
+        email: "sara@test.ma",
+        password: "motdepasse-test",
+      },
+    });
+    assert.equal(registered.status, 201);
+    const saraToken = registered.data.token;
+
+    const booked = await request("POST", "/api/reservations", {
+      token: saraToken,
+      body: { vehicle_id: vehicleId, starts_at: iso(60), ends_at: iso(63) },
+    });
+    assert.equal(booked.status, 201);
+    assert.equal(booked.data.reservation.total_price, 840); // 3 x 280
+
+    const repriced = await request(
+      "PATCH",
+      `/api/agences/vehicules/${vehicleId}`,
+      { token: casaToken, body: { daily_price: 350 } },
+    );
+    assert.equal(repriced.status, 200);
+    assert.equal(repriced.data.vehicle.daily_price, 350);
+
+    const mine = await request("GET", "/api/reservations/moi", {
+      token: saraToken,
+    });
+    const reservation = mine.data.reservations.find(
+      (r) => r.vehicle.id === vehicleId,
+    );
+    assert.equal(reservation.total_price, 840);
+    assert.equal(reservation.daily_price_snapshot, 280);
+
+    const del = await request("DELETE", `/api/agences/vehicules/${vehicleId}`, {
+      token: casaToken,
+    });
+    assert.equal(del.status, 409);
+    assert.match(del.data.error, /Dépubliez/);
+  });
+
+  it("delete without reservations works; alerts list the fleet warnings", async () => {
+    const created = await request("POST", "/api/agences/vehicules", {
+      token: casaToken,
+      body: vehicleBody({
+        plate_number: "73121-B-6",
+        model: "Kangoo",
+        insurance_expires_at: dateOnly(10),
+        technical_inspection_expires_at: null,
+      }),
+    });
+    assert.equal(created.status, 201);
+    spareVehicleId = created.data.vehicle.id;
+
+    const alerts = await request("GET", "/api/agences/alertes", {
+      token: casaToken,
+    });
+    assert.equal(alerts.status, 200);
+    const mine = alerts.data.alerts.filter(
+      (a) => a.vehicle_id === spareVehicleId,
+    );
+    const types = mine.map((a) => `${a.type}:${a.document_type ?? ""}`);
+    assert.ok(types.includes("document_expiring:insurance"));
+    assert.ok(types.includes("document_missing:technical_inspection"));
+    assert.ok(mine.some((a) => a.type === "vehicle_unpublished"));
+
+    // Sahara alerts never mention Casa vehicles.
+    const saharaAlerts = await request("GET", "/api/agences/alertes", {
+      token: saharaToken,
+    });
+    assert.ok(
+      !saharaAlerts.data.alerts.some((a) => a.vehicle_id === spareVehicleId),
+    );
+
+    const del = await request(
+      "DELETE",
+      `/api/agences/vehicules/${spareVehicleId}`,
+      { token: casaToken },
+    );
+    assert.equal(del.status, 200);
+    const fleet = await request("GET", "/api/agences/vehicules", {
+      token: casaToken,
+    });
+    assert.ok(!fleet.data.vehicles.some((v) => v.id === spareVehicleId));
+  });
+
+  it("clients without an agency cannot use fleet endpoints", async () => {
+    const registered = await request("POST", "/api/auth/register", {
+      body: {
+        full_name: "Client Simple",
+        email: "client-simple@test.ma",
+        password: "motdepasse-test",
+      },
+    });
+    const token = registered.data.token;
+    const fleet = await request("GET", "/api/agences/vehicules", { token });
+    assert.equal(fleet.status, 403);
+    const alerts = await request("GET", "/api/agences/alertes", { token });
+    assert.equal(alerts.status, 403);
+  });
+});

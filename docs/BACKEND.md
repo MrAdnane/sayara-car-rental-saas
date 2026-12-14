@@ -99,6 +99,18 @@ d'argent et de dates* même si le code a un bug.
 | GET | `/api/admin/stats` | super admin | totaux agrégés uniquement |
 | GET | `/api/admin/agences` | super admin | toutes les agences |
 | PATCH | `/api/admin/agences/:id/statut` | super admin | approuver / suspendre |
+| POST | `/api/reservations` | client | demander une réservation |
+| GET | `/api/reservations/moi` | client | mes réservations |
+| GET | `/api/agences/reservations` | membre d'agence | réservations reçues |
+| PATCH | `/api/reservations/:id/statut` | client ou agence | transitions strictes |
+| GET | `/api/agences/vehicules` | membre d'agence | ma flotte complète + agences/catégories |
+| POST | `/api/agences/vehicules` | membre d'agence | ajouter un véhicule (né non publié) |
+| PATCH | `/api/agences/vehicules/:id` | membre d'agence | modifier / publier mon véhicule |
+| DELETE | `/api/agences/vehicules/:id` | membre d'agence | supprimer si aucune réservation |
+| PUT | `/api/agences/vehicules/:id/documents` | membre d'agence | dates assurance / contrôle technique |
+| GET/POST | `/api/agences/vehicules/:id/maintenance` | membre d'agence | entretiens à venir / bloquer une période |
+| DELETE | `/api/agences/vehicules/:id/maintenance/:blockId` | membre d'agence | retirer un bloc d'entretien |
+| GET | `/api/agences/alertes` | membre d'agence | alertes calculées de ma flotte |
 | GET | `/api/docs` | public | documentation Swagger |
 | GET | `/api/openapi.json` | public | document OpenAPI |
 
@@ -120,9 +132,11 @@ onboarding d'agence, isolation entre agences (403 sur l'admin,
 compteurs de sa seule agence), approbation super admin avec
 promotion, suspension qui cache l'agence du catalogue.
 
-Limite honnête : PGlite n'est pas un PostgreSQL hébergé. La première
-connexion réelle (Neon ou PostgreSQL local), `npm run db:init` et le
-script de comptes démo restent à vérifier une fois par Adnane.
+Limite honnête : PGlite n'est pas un PostgreSQL hébergé. La
+connexion réelle Neon, `npm run db:init` et le parcours navigateur
+(catalogue, connexion, réservations) ont été vérifiés par Adnane
+en local aux Phases 3–4 ; chaque nouvelle phase reste à retester
+chez lui avant d'être dite confirmée.
 
 
 ## Réservations (Phase 4)
@@ -139,3 +153,47 @@ Aucun changement de schéma n'a été nécessaire pour cette phase :
 `npm run db:init` reste sûr et sans perte sur une base existante
 (il ne réapplique le schéma que sur une base vide, puis le seed
 idempotent).
+
+## Gestion de flotte (Phase 5)
+
+`backend/src/routes/agenceVehicules.js` applique les mêmes règles
+d'isolation que les réservations : l'agence vient de l'appartenance
+en base, un `agency_id` du corps est ignoré, et le véhicule d'une
+autre agence répond 404 sur chaque verbe. La plaque est unique dans
+l'agence (index en base, 409 en français) et ne sort jamais dans le
+catalogue public. La photo est une URL validée http/https — pas
+d'envoi de fichier — avec repli sur la silhouette côté écran. Un
+véhicule avec des réservations ne peut pas être supprimé (409 :
+dépublier). Les blocs d'entretien ne se chevauchent pas et ne
+couvrent pas une réservation active. Les alertes
+(`GET /api/agences/alertes`) sont calculées à la lecture : document
+expiré / manquant / expirant sous 30 jours, entretien proche,
+véhicule non publié. Détails : [PHASE5.md](PHASE5.md).
+
+Schéma : deux colonnes ajoutées à `vehicles` (`mileage_km`,
+`photo_url`) par `backend/db/phase5-migration.sql`, appliquée par
+`npm run db:init` à chaque exécution. Idempotente, elle ne supprime
+rien et conserve comptes et réservations existants ; il faut donc
+lancer `db:init` une fois après la mise à jour Phase 5.
+
+## Déploiement serverless (Phase 6, préparé)
+
+En production, la même application Express tourne dans une fonction
+serverless Vercel : `api/index.js` (racine du repo) construit l'app
+avec `createApp`, un pool `pg` réduit (`max: 2`, la chaîne de
+connexion Neon **poolée** fait le vrai multiplexage) et les
+variables d'environnement du projet Vercel (`DATABASE_URL`,
+`JWT_SECRET` frais et différent du local, `CLIENT_URL`). Le
+frontend compilé et l'API partagent le même domaine : le build de
+production appelle `/api/*` en même origine, sans `VITE_API_URL`.
+Le CORS autorise toujours l'origine propre de l'API (les navigateurs
+envoient `Origin` même en même origine sur les POST) plus
+`CLIENT_URL` pour le développement local séparé (5173 → 4000).
+La page `/api/docs` charge l'interface Swagger depuis un CDN épinglé
+au lieu de `swagger-ui-express`, dont les fichiers statiques ne sont
+pas embarqués de façon fiable dans un bundle serverless ;
+`/api/openapi.json` reste servi par l'API. Les dépendances runtime
+de l'API existent donc aussi dans le `package.json` racine (Vercel
+installe la racine pour la fonction), aux mêmes versions que
+`backend/package.json`. Guide complet : [DEPLOYMENT.md](DEPLOYMENT.md).
+Rien n'est encore déployé au moment où ces lignes sont écrites.

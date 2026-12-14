@@ -25,7 +25,7 @@ the seed data and the whole frontend design carried over; tenant
 isolation moved from Row Level Security into the API code, covered by
 explicit API tests. Rationale in `docs/BACKEND.md`.
 
-## Current status: reservations open (Phase 4), not yet deployed
+## Current status: deployment prepared (Phase 6), not yet deployed
 
 **What exists**
 
@@ -42,14 +42,18 @@ explicit API tests. Rationale in `docs/BACKEND.md`.
   request body is ignored), public availability search, agency
   onboarding (born pending, super-admin approval), reservations
   (request, auto/manual confirmation with hold expiry, strict status
-  transitions, audit log), super-admin aggregated stats.
+  transitions, audit log), agency fleet management (vehicles,
+  document expiry dates, maintenance blocks, computed alerts),
+  super-admin aggregated stats.
 - Tenant isolation in the API: the agency scope always comes from the
   signed-in user's membership in the database, never from the request.
 - Demo seed: 3 fictional Moroccan agencies, 15 vehicles, prices in MAD.
 - Frontend (French UI): landing page, public catalogue with date
   search, vehicle detail with booking form, registration/login with
   return-to-vehicle, protected routes, client space with "Mes
-  réservations" and an agency reservation inbox (confirm / refuse /
+  réservations", an agency space with fleet alerts, vehicle
+  management (add / edit / publish / delete, document dates,
+  maintenance blocks) and a reservation inbox (confirm / refuse /
   pickup / return), super-admin aggregated stats.
 - Sayara brand: hand-drawn SVG logo (an "S" road with a sand departure
   dot, also the favicon), warm-paper / deep-green / sand palette,
@@ -58,22 +62,26 @@ explicit API tests. Rationale in `docs/BACKEND.md`.
 - When the API is not running, the catalogue shows a clearly-labelled
   demonstration preview over the seeded fleet, never presented as
   live availability.
-- 35 API tests (real Express app against in-memory PostgreSQL) +
-  34 frontend unit tests, all local.
+- 44 API tests (real Express app against in-memory PostgreSQL) +
+  47 frontend unit tests, all local.
 
 **What does not exist yet**
 
-- **Not deployed yet.** The development Neon database is seeded
-  (3 agencies, 15 vehicles) and the catalogue + login were verified
-  in a real browser against the local API; public deployment is a
-  later phase.
-- No agency vehicle/planning CRUD yet (Phase 5).
-- No file uploads, no online payment (payment happens at the
-  agency), no e-mail notifications (status is followed in-app), no
+- **Not deployed yet.** Phase 6 prepares a single Vercel project
+  (static frontend + `/api/*` serverless function reusing the same
+  Express app, Neon PostgreSQL) — see `docs/DEPLOYMENT.md`. No live
+  link is claimed until the deployment is done and verified. The
+  development Neon database is seeded (3 agencies, 15 vehicles)
+  and the catalogue, login, reservations and fleet management were
+  verified in a real browser against the local API.
+- No file uploads: a vehicle photo is an image URL the agency
+  pastes (validated http/https), with the hand-drawn SVG silhouette
+  as fallback. Document scans and client documents do not exist
+  yet either — only expiry dates.
+- No online payment (payment happens at the agency), no e-mail
+  notifications (status and fleet alerts are followed in-app), no
   SaaS billing, no PDF contracts (later phases / out of portfolio
   scope).
-- Vehicle photos do not exist yet: the catalogue uses hand-drawn SVG
-  silhouettes per body shape.
 
 ## Run locally (Windows / PowerShell)
 
@@ -97,8 +105,12 @@ cd ..
 npm run db:init
 ```
 
-`db:init` creates the schema and the demo seed, and prints the agency
-and vehicle counts. It is safe to re-run.
+`db:init` creates the schema on an empty database, applies the
+idempotent Phase 5 migration (mileage / photo columns, rebuilt
+public view — deletes nothing), re-applies the demo seed, and
+prints the agency and vehicle counts. It is safe to re-run,
+including on an existing database with real accounts and
+reservations; run it once after updating to Phase 5.
 
 **3. Start the API and the frontend:**
 
@@ -110,8 +122,11 @@ npm run dev:api        # http://localhost:4000, docs at /api/docs
 npm run dev            # http://localhost:5173
 ```
 
-The frontend calls `http://localhost:4000` by default; set
-`VITE_API_URL` in a root `.env` only if your API runs elsewhere.
+In development the frontend calls `http://localhost:4000` by
+default; set `VITE_API_URL` in a root `.env` only if your API runs
+elsewhere. A production build calls the API on the same origin
+(`/api/*`), which is how the Vercel deployment works — never set
+`VITE_API_URL` on Vercel.
 Without the API running you will see the landing page, the labelled
 demonstration catalogue, and a clear "API non démarrée" screen on the
 login pages instead of a crash.
@@ -134,7 +149,7 @@ Demo e-mails default to fictional `@demo.example.com` addresses.
 **Tests and build:**
 
 ```powershell
-npm test           # frontend unit tests (26) + API tests (23)
+npm test           # frontend unit tests (47) + API tests (44)
 npm run test:unit  # Vitest only
 npm run test:api   # Express API against in-memory PostgreSQL (PGlite)
 npm run build      # typecheck + production build
@@ -157,7 +172,9 @@ hosted database: the Neon/local run above is still the real check.
 - An agency is born `pending` and cannot approve itself; only the
   super admin changes agency status. The super admin sees aggregated
   totals only — no client documents, no reservation details.
-- Plate numbers are deliberately not exposed in the public catalogue.
+- Plate numbers are deliberately not exposed in the public catalogue;
+  only the owning agency sees them, in its fleet screen. A vehicle
+  of another agency answers 404 on every fleet endpoint.
 - Demo passwords exist only in the terminal environment of whoever
   runs the demo script. Rotate them before any public demo.
 
@@ -176,6 +193,9 @@ fictional.
 ```text
 public/
   logo.svg, favicon.svg   Sayara mark (see docs/DESIGN.md)
+api/
+  index.js       Vercel serverless entry: same Express app, /api/*
+vercel.json      build, function and rewrite rules (SPA fallback)
 src/
   auth/         session context (JWT in localStorage, /api/auth/me)
   components/   layout, protected routes, shared UI, agency request,
@@ -190,7 +210,8 @@ backend/
     app.js      Express app factory (dependency injection for tests)
     db.js       PostgreSQL pool (pg)
     middleware/ JWT auth + role checks
-    routes/     auth, vehicules, agences, reservations, admin
+    routes/     auth, vehicules, agences, agenceVehicules,
+                reservations, admin
     openapi.js  hand-written OpenAPI document (Swagger at /api/docs)
   db/
     schema.sql  tables, constraints, pricing trigger, public view
@@ -200,21 +221,28 @@ backend/
 docs/
   BACKEND.md    the Express backend explained simply
   PHASE4.md     reservation lifecycle explained simply
+  PHASE5.md     agency fleet management explained simply
+  DEPLOYMENT.md Vercel deployment step by step (Phase 6)
   PHASE1.md     database phase (Supabase era, see note at top)
   PHASE2.md     auth/roles phase (Supabase era, see note at top)
   PHASE3.md     catalogue phase (Supabase era, see note at top)
   DESIGN.md     brand, logo, palette, type and anti-generic rules
 ```
 
-## Deployment (later phase, not done yet)
+## Deployment (prepared, not done yet)
 
-Frontend on Vercel (`VITE_API_URL` pointing at the API), API as a
-Vercel serverless function or a small Node host, database on Neon.
-Nothing is deployed yet; this section will be replaced by verified
-links when it is.
+One Vercel project from the repo root: the Vite build as static
+files plus `api/index.js`, a serverless function that reuses the
+same Express app for `/api/*`, with Neon PostgreSQL (pooled
+connection string) and a fresh production `JWT_SECRET`.
+`vercel.json` holds the build, function and rewrite rules
+(including the SPA fallback). Step-by-step guide, environment
+variables and verification checklist: `docs/DEPLOYMENT.md`.
+Nothing is deployed yet; this section will carry the verified live
+link once it exists.
 
 ## Roadmap
 
-Phase 4 (done): reservations end to end. Phase 5: agency vehicle
-management, planning, document-expiry alerts. Then: deployment,
-portfolio card.
+Phase 4 (done): reservations end to end. Phase 5 (done): agency
+fleet management, document-expiry alerts, maintenance blocks.
+Then: deployment, portfolio card.

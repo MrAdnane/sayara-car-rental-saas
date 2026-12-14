@@ -58,6 +58,9 @@ export interface CatalogueVehicle {
   brand: string;
   model: string;
   year: number;
+  mileage_km: number;
+  /** Photo by URL only; null = hand-drawn silhouette. */
+  photo_url: string | null;
   transmission: string;
   fuel: string;
   seats: number;
@@ -122,4 +125,85 @@ export interface Reservation {
     free_until: string;
     within_free_window: boolean;
   };
+}
+
+/** Agency-side shapes (Phase 5 fleet management). Plate included:
+ *  this is the owning agency's private view, never public. */
+
+export interface AgencyBranch {
+  id: string;
+  name: string;
+  city: string;
+}
+
+export interface AgencyCategory {
+  id: string;
+  name: string;
+}
+
+export type DocumentExpiryStatus = "missing" | "expired" | "expiring" | "ok";
+
+export interface DocumentSummary {
+  expires_at: string | null;
+  status: DocumentExpiryStatus;
+  days_remaining: number | null;
+}
+
+export interface MaintenanceBlock {
+  id: string;
+  vehicle_id: string;
+  starts_at: string;
+  ends_at: string;
+  reason: string;
+  cost: number | null;
+}
+
+export interface AgencyVehicle {
+  id: string;
+  agency_id: string;
+  branch_id: string | null;
+  branch_name: string | null;
+  branch_city: string | null;
+  category_id: string | null;
+  category_name: string | null;
+  brand: string;
+  model: string;
+  year: number;
+  plate_number: string;
+  transmission: string;
+  fuel: string;
+  seats: number;
+  mileage_km: number;
+  photo_url: string | null;
+  daily_price: number;
+  deposit: number;
+  status: "active" | "maintenance" | "out_of_service";
+  published: boolean;
+  documents: {
+    insurance: DocumentSummary;
+    technical_inspection: DocumentSummary;
+  };
+  maintenance: MaintenanceBlock[];
+  reservation_counts: { total: number; active: number };
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AgencyAlert {
+  type:
+    | "document_expired"
+    | "document_missing"
+    | "document_expiring"
+    | "maintenance_upcoming"
+    | "vehicle_unpublished";
+  vehicle_id: string;
+  vehicle_name: string;
+  plate_number: string;
+  document_type?: "insurance" | "technical_inspection";
+  expires_at?: string | null;
+  days_remaining?: number | null;
+  maintenance_id?: string;
+  starts_at?: string;
+  ends_at?: string;
+  reason?: string;
 }

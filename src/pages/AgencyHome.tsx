@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { apiFetch } from "../lib/api";
-import { Alert, ComingSoonCard, Eyebrow, SelectField, Spinner, StatCard, StatusBadge } from "../components/ui";
+import { Alert, Eyebrow, SelectField, Spinner, StatCard, StatusBadge } from "../components/ui";
+import { AgencyAlerts, FleetManager } from "../components/FleetManager";
+import { fetchAgencyAlerts, fetchFleet, type FleetResult } from "../lib/fleetApi";
 import { ReservationCard } from "../components/ReservationCard";
 import {
   changeReservationStatus,
   fetchAgencyReservations,
 } from "../lib/reservationsApi";
-import type { Reservation, ReservationStatus } from "../lib/types";
+import type { AgencyAlert, Reservation, ReservationStatus } from "../lib/types";
 
 interface Counts {
   vehicles: number;
@@ -23,6 +25,9 @@ export function AgencyHome() {
   const [inboxError, setInboxError] = useState<string | null>(null);
   const [statutFilter, setStatutFilter] = useState<ReservationStatus | "">("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [fleet, setFleet] = useState<FleetResult | null>(null);
+  const [fleetError, setFleetError] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<AgencyAlert[] | null>(null);
 
   const agency = membership?.agency ?? null;
   const agencyId = agency?.id;
@@ -60,6 +65,35 @@ export function AgencyHome() {
   useEffect(() => {
     void loadInbox();
   }, [loadInbox]);
+
+  // Fleet + alerts (Phase 5). The API scopes both to my agency.
+  const loadFleet = useCallback(async () => {
+    if (!agencyId) return;
+    try {
+      const [fleetData, alertData] = await Promise.all([
+        fetchFleet(),
+        fetchAgencyAlerts(),
+      ]);
+      setFleet(fleetData);
+      setAlerts(alertData);
+      setFleetError(null);
+    } catch (loadError) {
+      setFleetError(
+        loadError instanceof Error
+          ? loadError.message
+          : "Impossible de charger votre flotte.",
+      );
+      setAlerts([]);
+    }
+  }, [agencyId]);
+
+  useEffect(() => {
+    void loadFleet();
+  }, [loadFleet]);
+
+  const handleFleetChanged = useCallback(async () => {
+    await Promise.all([loadFleet(), loadCounts()]);
+  }, [loadFleet, loadCounts]);
 
   async function handleAction(
     reservation: Reservation,
@@ -126,6 +160,8 @@ export function AgencyHome() {
         </Alert>
       )}
 
+      <AgencyAlerts alerts={alerts} />
+
       {error && <Alert kind="error">{error}</Alert>}
       {!counts && !error && <Spinner label="Chargement de vos chiffres…" />}
       {counts && (
@@ -138,6 +174,12 @@ export function AgencyHome() {
           />
         </div>
       )}
+
+      <FleetManager
+        fleet={fleet}
+        fleetError={fleetError}
+        onChanged={handleFleetChanged}
+      />
 
       <section aria-labelledby="reservations-recues">
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -203,11 +245,6 @@ export function AgencyHome() {
         )}
       </section>
 
-      <ComingSoonCard title="Gestion des véhicules" phase="Phase 5">
-        Ajout et modification de vos véhicules, photos, prix et
-        échéances (assurance, contrôle technique, vidange), et planning
-        de disponibilité.
-      </ComingSoonCard>
     </div>
   );
 }

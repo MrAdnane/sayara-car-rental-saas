@@ -12,9 +12,16 @@ import pg from "pg";
 // (Prices in MAD fit safely in a double for this project.)
 pg.types.setTypeParser(1700, (value) => Number(value));
 
-export function createDb(connectionString) {
+// options lets the serverless entry point (api/index.js) shrink the
+// pool: each warm Vercel instance keeps its own pool, and Neon pooled
+// connections do the real multiplexing. Locally the pg defaults are
+// fine, so server.js passes nothing.
+export function createDb(connectionString, options = {}) {
   const pool = new pg.Pool({
     connectionString,
+    max: options.max ?? 10,
+    idleTimeoutMillis: options.idleTimeoutMillis ?? 30_000,
+    connectionTimeoutMillis: options.connectionTimeoutMillis ?? 0,
     // Hosted Postgres (Neon) requires TLS; a local database usually
     // has none. The connection string decides via ?sslmode=require.
     ssl: connectionString.includes("sslmode=require")

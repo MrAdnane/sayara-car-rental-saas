@@ -18,3 +18,6 @@ backend/.env.*
 # Logs and OS files
 *.log
 .DS_Store
+
+# Vercel local link state (created by `vercel link`, not needed in git)
+.vercel
