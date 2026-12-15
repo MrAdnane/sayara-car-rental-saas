@@ -4,32 +4,17 @@
 // transition server-side; this layer only avoids offering buttons
 // that would be refused.
 
+import { localeFor, translate, type Lang, type MessageKey } from "./i18n";
 import type { Reservation, ReservationStatus } from "./types";
 
-export function reservationStatusLabel(status: ReservationStatus): string {
-  switch (status) {
-    case "pending":
-      return "En attente de l'agence";
-    case "confirmed":
-      return "Confirmée";
-    case "in_progress":
-      return "Location en cours";
-    case "completed":
-      return "Terminée";
-    case "rejected":
-      return "Refusée par l'agence";
-    case "cancelled_client":
-      return "Annulée par vous";
-    case "cancelled_agency":
-      return "Annulée par l'agence";
-    case "expired":
-      return "Demande expirée";
-    case "no_show":
-      return "Non présenté";
-  }
+export function reservationStatusLabel(
+  status: ReservationStatus,
+  lang: Lang = "fr",
+): string {
+  return translate(lang, `reservation.status.${status}` as MessageKey);
 }
 
-/** Dot colour family for the status badge (Sayara palette only). */
+/** Dot colour family for the status badge. */
 export function reservationStatusTone(
   status: ReservationStatus,
 ): "green" | "sand" | "danger" | "muted" {
@@ -61,14 +46,15 @@ export interface ReservationAction {
 /** Actions a client may take on their own reservation. */
 export function clientActions(
   reservation: Pick<Reservation, "status">,
+  lang: Lang = "fr",
 ): ReservationAction[] {
   if (reservation.status === "pending" || reservation.status === "confirmed") {
     return [
       {
         status: "cancelled_client",
-        label: "Annuler ma demande",
+        label: translate(lang, "reservation.action.cancelMine"),
         kind: "danger",
-        confirmText: "Confirmer l'annulation ?",
+        confirmText: translate(lang, "reservation.action.confirmCancel"),
       },
     ];
   }
@@ -83,16 +69,17 @@ export function clientActions(
 export function agencyActions(
   reservation: Pick<Reservation, "status" | "starts_at">,
   now = new Date(),
+  lang: Lang = "fr",
 ): ReservationAction[] {
   switch (reservation.status) {
     case "pending":
       return [
-        { status: "confirmed", label: "Confirmer", kind: "primary" },
+        { status: "confirmed", label: translate(lang, "reservation.action.confirm"), kind: "primary" },
         {
           status: "rejected",
-          label: "Refuser",
+          label: translate(lang, "reservation.action.refuse"),
           kind: "danger",
-          confirmText: "Refuser cette demande ?",
+          confirmText: translate(lang, "reservation.action.confirmRefuse"),
         },
       ];
     case "confirmed": {
@@ -102,66 +89,68 @@ export function agencyActions(
       return [
         {
           status: "in_progress",
-          label: "Démarrer la location",
+          label: translate(lang, "reservation.action.start"),
           kind: "primary",
           disabled: tooEarly,
           disabledReason: tooEarly
-            ? "Disponible le jour du départ (12 h avant au plus tôt)."
+            ? translate(lang, "reservation.action.startTooEarly")
             : undefined,
         },
         {
           status: "cancelled_agency",
-          label: "Annuler",
+          label: translate(lang, "reservation.action.cancel"),
           kind: "danger",
-          confirmText: "Annuler cette réservation confirmée ?",
+          confirmText: translate(lang, "reservation.action.confirmCancelAgency"),
         },
       ];
     }
     case "in_progress":
       return [
-        { status: "completed", label: "Clôturer (retour)", kind: "primary" },
+        { status: "completed", label: translate(lang, "reservation.action.complete"), kind: "primary" },
       ];
     default:
       return [];
   }
 }
 
-const dateFormatter = new Intl.DateTimeFormat("fr-FR", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Africa/Casablanca",
-});
-
-const dateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
-  day: "numeric",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "Africa/Casablanca",
-});
-
 /** "lun. 14 déc. 2026" — agency timezone, whatever the browser's is. */
-export function formatReservationDate(iso: string): string {
-  return dateFormatter.format(new Date(iso));
+export function formatReservationDate(iso: string, lang: Lang = "fr"): string {
+  return new Intl.DateTimeFormat(localeFor(lang), {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Africa/Casablanca",
+  }).format(new Date(iso));
 }
 
-export function formatReservationDateTime(iso: string): string {
-  return dateTimeFormatter.format(new Date(iso));
+export function formatReservationDateTime(
+  iso: string,
+  lang: Lang = "fr",
+): string {
+  return new Intl.DateTimeFormat(localeFor(lang), {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Africa/Casablanca",
+  }).format(new Date(iso));
 }
 
 /** "Réponse de l'agence attendue avant le 14 déc., 21:00" or expired. */
 export function holdExpiryText(
   reservation: Pick<Reservation, "status" | "hold_expires_at">,
   now = new Date(),
+  lang: Lang = "fr",
 ): string | null {
   if (reservation.status !== "pending" || !reservation.hold_expires_at) {
     return null;
   }
   const expiry = new Date(reservation.hold_expires_at);
   if (expiry.getTime() <= now.getTime()) {
-    return "Délai de réponse dépassé : la demande va expirer.";
+    return translate(lang, "reservation.holdExpired");
   }
-  return `Réponse de l'agence attendue avant le ${formatReservationDateTime(reservation.hold_expires_at)}. Sans réponse, la demande expire et le véhicule est libéré.`;
+  return translate(lang, "reservation.holdUntil", {
+    date: formatReservationDateTime(reservation.hold_expires_at, lang),
+  });
 }

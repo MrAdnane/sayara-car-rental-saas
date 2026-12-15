@@ -7,8 +7,12 @@
 //   the body is ignored on purpose.
 // - A vehicle of another agency is answered 404 on every verb, so
 //   the API does not reveal it exists (same rule as reservations).
-// - Photos are by URL only: there is no upload storage provider
-//   yet. No photo_url means the catalogue shows the silhouette.
+// - Photos: a gallery of uploaded images (data URIs in
+//   vehicle_photos, max 8, 600 KB each) plus the photo-by-URL field.
+//   The primary gallery photo is mirrored into vehicles.photo_url,
+//   so catalogue/fleet lists carry only the primary photo and the
+//   gallery data URIs are only sent by the detail/gallery endpoints.
+//   No photo_url means the catalogue shows the silhouette.
 // - A vehicle with reservations can never be hard-deleted (the
 //   history must stay readable); unpublish it instead.
 // - Overlapping maintenance blocks on the same vehicle are refused,
@@ -17,6 +21,14 @@
 import { Router } from "express";
 import { ApiError, asyncHandler } from "../utils/http.js";
 import { isUuid } from "../utils/validation.js";
+import { loadMaintenanceDueItems } from "./maintenanceRecords.js";
+import { casablancaDateKey } from "../utils/maintenance.js";
+import {
+  MAX_PHOTO_BYTES,
+  MAX_PHOTOS_PER_VEHICLE,
+  validatePhotoDataUri,
+  validatePhotoUrl,
+} from "../utils/photos.js";
 
 const TRANSMISSIONS = ["manual", "automatic"];
 const FUELS = ["petrol", "diesel", "hybrid", "electric"];
@@ -252,21 +264,9 @@ function optionalUuidField(body, key, current, message) {
 
 function photoField(body, current) {
   const raw = body.photo_url === undefined ? current : body.photo_url;
-  if (raw === null || String(raw).trim() === "") return null;
-  const url = String(raw).trim();
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new ApiError(400, "L'adresse de la photo est invalide.");
-  }
-  if (!["http:", "https:"].includes(parsed.protocol) || url.length > 2000) {
-    throw new ApiError(
-      400,
-      "La photo doit être une adresse http ou https (pas d'envoi de fichier pour le moment).",
-    );
-  }
-  return url;
+  // http(s) URL, same-origin local path (/cars/...) or uploaded
+  // data URI — one shared rule (utils/photos.js).
+  return validatePhotoUrl(raw);
 }
 
 function plateField(body, current) {
@@ -517,6 +517,18 @@ export function createAgenceVehiculesRouter({ db, requireAuth }) {
             ],
           );
           await upsertDocuments(tx, current.id, values);
+          if (
+            req.body?.photo_url !== undefined &&
+            values.photo_url !== current.photo_url
+          ) {
+            // The agency replaced/cleared the primary photo by URL:
+            // the gallery stays, but none of its photos is primary
+            // until the agency picks one again in the gallery.
+            await tx.query(
+              "update vehicle_photos set is_primary = false where vehicle_id = $1",
+              [current.id],
+            );
+          }
           await audit(tx, {
             agencyId, actorId: req.user.id,
             action: "vehicle.updated", vehicleId: current.id,
@@ -721,10 +733,272 @@ export function createAgenceVehiculesRouter({ db, requireAuth }) {
     }),
   );
 
+  // -----------------------------------------------------------------
+  // Photo gallery (v1.1). Owner and agent both operate the fleet, so
+  // both manage photos; a client has no agency (403) and another
+  // agency's vehicle is 404, exactly like the rest of the fleet.
+  // -----------------------------------------------------------------
+
+  function toPhoto(row) {
+    return {
+      id: row.id,
+      vehicle_id: row.vehicle_id,
+      url: row.storage_path,
+      sort_order: row.sort_order,
+      is_primary: row.is_primary,
+      created_at: row.created_at,
+    };
+  }
+
+  async function loadGallery(dbOrTx, vehicleId) {
+    const { rows } = await dbOrTx.query(
+      `select id, vehicle_id, storage_path, sort_order, is_primary, created_at
+       from vehicle_photos
+       where vehicle_id = $1
+       order by is_primary desc, sort_order asc, created_at asc`,
+      [vehicleId],
+    );
+    return rows.map(toPhoto);
+  }
+
+  function galleryPayload(vehicle, photos) {
+    return {
+      vehicle_id: vehicle.id,
+      photo_url: vehicle.photo_url,
+      photos,
+      limits: {
+        max_photos: MAX_PHOTOS_PER_VEHICLE,
+        max_bytes: MAX_PHOTO_BYTES,
+      },
+    };
+  }
+
+  // GET /api/agences/vehicules/:id/photos — my vehicle's gallery.
+  router.get(
+    "/vehicules/:id/photos",
+    asyncHandler(async (req, res) => {
+      const agencyId = requireAgency(req);
+      const vehicle = await loadOwnVehicle(db, agencyId, req.params.id);
+      res.json(galleryPayload(vehicle, await loadGallery(db, vehicle.id)));
+    }),
+  );
+
+  // POST /api/agences/vehicules/:id/photos — upload one photo as a
+  // JSON data URI ({ data_uri, make_primary? }). The browser resizes
+  // first; the API re-checks type (magic bytes), size and count.
+  // The first gallery photo becomes primary automatically (it
+  // replaces the seeded/URL photo in the catalogue); later uploads
+  // only become primary when make_primary is true.
+  router.post(
+    "/vehicules/:id/photos",
+    asyncHandler(async (req, res) => {
+      const agencyId = requireAgency(req);
+      const vehicle = await loadOwnVehicle(db, agencyId, req.params.id);
+      const { dataUri } = validatePhotoDataUri(req.body?.data_uri);
+      const wantsPrimary = req.body?.make_primary === true;
+
+      const result = await db.transaction(async (tx) => {
+        // Lock the vehicle row so two parallel uploads cannot both
+        // pass the count check.
+        await tx.query("select id from vehicles where id = $1 for update", [
+          vehicle.id,
+        ]);
+        const existing = await tx.query(
+          `select count(*)::int as total,
+                  coalesce(max(sort_order), -1) as max_sort
+           from vehicle_photos where vehicle_id = $1`,
+          [vehicle.id],
+        );
+        if (existing.rows[0].total >= MAX_PHOTOS_PER_VEHICLE) {
+          throw new ApiError(
+            409,
+            `Galerie pleine : ${MAX_PHOTOS_PER_VEHICLE} photos maximum par véhicule. Supprimez-en une avant d'en ajouter.`,
+          );
+        }
+        const makePrimary = wantsPrimary || existing.rows[0].total === 0;
+        if (makePrimary) {
+          await tx.query(
+            "update vehicle_photos set is_primary = false where vehicle_id = $1",
+            [vehicle.id],
+          );
+        }
+        const inserted = await tx.query(
+          `insert into vehicle_photos
+             (vehicle_id, storage_path, sort_order, is_primary)
+           values ($1, $2, $3, $4)
+           returning id, vehicle_id, storage_path, sort_order, is_primary, created_at`,
+          [
+            vehicle.id,
+            dataUri,
+            existing.rows[0].max_sort + 1,
+            makePrimary,
+          ],
+        );
+        if (makePrimary) {
+          await tx.query(
+            "update vehicles set photo_url = $2 where id = $1",
+            [vehicle.id, dataUri],
+          );
+        }
+        await audit(tx, {
+          agencyId, actorId: req.user.id,
+          action: "vehicle.photo_uploaded", vehicleId: vehicle.id,
+        });
+        return inserted.rows[0];
+      });
+
+      const fresh = await loadOwnVehicle(db, agencyId, vehicle.id);
+      res.status(201).json({
+        photo: toPhoto(result),
+        ...galleryPayload(fresh, await loadGallery(db, vehicle.id)),
+      });
+    }),
+  );
+
+  // POST /api/agences/vehicules/:id/photos/:photoId/primary — make
+  // this gallery photo the catalogue photo (mirrored to photo_url).
+  router.post(
+    "/vehicules/:id/photos/:photoId/primary",
+    asyncHandler(async (req, res) => {
+      const agencyId = requireAgency(req);
+      const vehicle = await loadOwnVehicle(db, agencyId, req.params.id);
+      if (!isUuid(req.params.photoId)) {
+        throw new ApiError(404, "Photo introuvable.");
+      }
+      const found = await db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+          "select id, storage_path from vehicle_photos where id = $1 and vehicle_id = $2",
+          [req.params.photoId, vehicle.id],
+        );
+        if (rows.length === 0) return false;
+        await tx.query(
+          "update vehicle_photos set is_primary = false where vehicle_id = $1",
+          [vehicle.id],
+        );
+        await tx.query(
+          "update vehicle_photos set is_primary = true where id = $1",
+          [rows[0].id],
+        );
+        await tx.query("update vehicles set photo_url = $2 where id = $1", [
+          vehicle.id,
+          rows[0].storage_path,
+        ]);
+        await audit(tx, {
+          agencyId, actorId: req.user.id,
+          action: "vehicle.photo_primary", vehicleId: vehicle.id,
+        });
+        return true;
+      });
+      if (!found) throw new ApiError(404, "Photo introuvable.");
+      const fresh = await loadOwnVehicle(db, agencyId, vehicle.id);
+      res.json(galleryPayload(fresh, await loadGallery(db, vehicle.id)));
+    }),
+  );
+
+  // PUT /api/agences/vehicules/:id/photos/order — reorder the
+  // gallery ({ ids: [...] } must list every photo exactly once).
+  // Order only affects display; the primary flag does not move.
+  router.put(
+    "/vehicules/:id/photos/order",
+    asyncHandler(async (req, res) => {
+      const agencyId = requireAgency(req);
+      const vehicle = await loadOwnVehicle(db, agencyId, req.params.id);
+      const ids = req.body?.ids;
+      if (
+        !Array.isArray(ids) ||
+        ids.some((id) => !isUuid(id)) ||
+        new Set(ids).size !== ids.length
+      ) {
+        throw new ApiError(400, "Ordre des photos invalide.");
+      }
+      await db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+          "select id from vehicle_photos where vehicle_id = $1",
+          [vehicle.id],
+        );
+        const known = new Set(rows.map((row) => row.id));
+        if (ids.length !== known.size || ids.some((id) => !known.has(id))) {
+          throw new ApiError(
+            400,
+            "L'ordre doit lister toutes les photos du véhicule, une fois chacune.",
+          );
+        }
+        for (const [index, id] of ids.entries()) {
+          await tx.query(
+            "update vehicle_photos set sort_order = $2 where id = $1",
+            [id, index],
+          );
+        }
+        await audit(tx, {
+          agencyId, actorId: req.user.id,
+          action: "vehicle.photos_reordered", vehicleId: vehicle.id,
+        });
+      });
+      res.json(galleryPayload(vehicle, await loadGallery(db, vehicle.id)));
+    }),
+  );
+
+  // DELETE /api/agences/vehicules/:id/photos/:photoId — deleting the
+  // primary promotes the next gallery photo (sort order); deleting
+  // the last one clears photo_url (silhouette in the catalogue).
+  router.delete(
+    "/vehicules/:id/photos/:photoId",
+    asyncHandler(async (req, res) => {
+      const agencyId = requireAgency(req);
+      const vehicle = await loadOwnVehicle(db, agencyId, req.params.id);
+      if (!isUuid(req.params.photoId)) {
+        throw new ApiError(404, "Photo introuvable.");
+      }
+      const deleted = await db.transaction(async (tx) => {
+        const { rows } = await tx.query(
+          "delete from vehicle_photos where id = $1 and vehicle_id = $2 returning id, is_primary",
+          [req.params.photoId, vehicle.id],
+        );
+        if (rows.length === 0) return false;
+        if (rows[0].is_primary) {
+          const next = await tx.query(
+            `select id, storage_path from vehicle_photos
+             where vehicle_id = $1
+             order by sort_order asc, created_at asc limit 1`,
+            [vehicle.id],
+          );
+          if (next.rows.length > 0) {
+            await tx.query(
+              "update vehicle_photos set is_primary = true where id = $1",
+              [next.rows[0].id],
+            );
+            await tx.query(
+              "update vehicles set photo_url = $2 where id = $1",
+              [vehicle.id, next.rows[0].storage_path],
+            );
+          } else {
+            await tx.query(
+              "update vehicles set photo_url = null where id = $1",
+              [vehicle.id],
+            );
+          }
+        }
+        await audit(tx, {
+          agencyId, actorId: req.user.id,
+          action: "vehicle.photo_deleted", vehicleId: vehicle.id,
+        });
+        return true;
+      });
+      if (!deleted) throw new ApiError(404, "Photo introuvable.");
+      const fresh = await loadOwnVehicle(db, agencyId, vehicle.id);
+      res.json({
+        deleted: true,
+        id: req.params.photoId,
+        ...galleryPayload(fresh, await loadGallery(db, vehicle.id)),
+      });
+    }),
+  );
+
   // GET /api/agences/alertes — computed warnings for my fleet:
-  // expired / expiring (≤30 days) / missing documents, unpublished
-  // vehicles, active or upcoming maintenance. No e-mail is sent;
-  // the agency sees them in its home screen.
+  // expired / expiring (≤30 days) / missing documents, maintenance
+  // history due soon or overdue (v1.1, latest record per type),
+  // unpublished vehicles, active or upcoming maintenance blocks.
+  // No e-mail is sent; the agency sees them in its home screen.
   router.get(
     "/alertes",
     asyncHandler(async (req, res) => {
@@ -769,17 +1043,26 @@ export function createAgenceVehiculesRouter({ db, requireAuth }) {
         }
       }
 
+      // Completed-maintenance due alerts (v1.1): overdue vidange
+      // and friends, from the history records — not the blocks.
+      alerts.push(
+        ...(await loadMaintenanceDueItems(db, agencyId, casablancaDateKey())),
+      );
+
       const severity = {
         document_expired: 0,
-        document_missing: 1,
-        document_expiring: 2,
-        maintenance_upcoming: 3,
-        vehicle_unpublished: 4,
+        maintenance_overdue: 1,
+        document_missing: 2,
+        document_expiring: 3,
+        maintenance_due_soon: 4,
+        maintenance_upcoming: 5,
+        vehicle_unpublished: 6,
       };
       alerts.sort(
         (a, b) =>
           severity[a.type] - severity[b.type] ||
-          (a.days_remaining ?? 999) - (b.days_remaining ?? 999) ||
+          (a.days_remaining ?? 9999) - (b.days_remaining ?? 9999) ||
+          (a.km_remaining ?? 999999) - (b.km_remaining ?? 999999) ||
           a.vehicle_name.localeCompare(b.vehicle_name),
       );
       res.json({ alerts });

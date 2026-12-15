@@ -12,6 +12,14 @@
 // - Status changes follow a strict transition table (see below).
 //   Anything else is 403 (right reservation, wrong actor) or 409
 //   (impossible transition from the current status).
+// - Phase 9: pickup (confirmed -> in_progress) and return
+//   (in_progress -> completed) REQUIRE an inspection payload
+//   (odometer + fuel level, notes optional) in the same request,
+//   saved in the same transaction as the status change: a rental
+//   never starts or closes without its état des lieux. Every
+//   reservation payload also carries its inspections, its manual
+//   payments and the balance due (see reservationOperations.js for
+//   recording payments and correcting an inspection).
 
 import { Router } from "express";
 import { ApiError, asyncHandler } from "../utils/http.js";
@@ -44,12 +52,29 @@ const CLIENT_TRANSITIONS = new Set([
   "confirmed>cancelled_client",
 ]);
 
+export const FUEL_LEVELS = [
+  "empty",
+  "quarter",
+  "half",
+  "three_quarters",
+  "full",
+];
+
+// Which inspection a status transition must carry (Phase 9).
+const INSPECTION_FOR_TARGET = {
+  in_progress: "pickup",
+  completed: "return",
+};
+
 // Pickup ("démarrer la location") is allowed from 12 hours before the
 // scheduled start: enough for a client who arrives early the same
 // morning, not enough to take the car days in advance.
 const PICKUP_EARLY_MS = 12 * 3_600_000;
 
-const RESERVATION_SELECT = `
+// Exported for the agency client file detail (agenceClients.js),
+// which lists one client's reservations WITH THE CALLER'S AGENCY
+// ONLY, in the exact same shape as the inbox.
+export const RESERVATION_SELECT = `
   select r.id, r.status, r.starts_at, r.ends_at,
          r.daily_price_snapshot, r.options_total, r.total_price,
          r.deposit, r.payment_status, r.hold_expires_at,
@@ -75,7 +100,7 @@ const RESERVATION_SELECT = `
   left join agency_settings s on s.agency_id = r.agency_id
 `;
 
-function toReservation(row) {
+export function toReservation(row) {
   const freeUntil = new Date(
     new Date(row.starts_at).getTime() -
       Number(row.cancellation_free_hours) * 3_600_000,
@@ -126,6 +151,11 @@ function toReservation(row) {
       email: row.client_email,
       phone: row.client_phone,
     },
+    // Filled by enrichReservations; defaults keep the shape stable.
+    inspections: { pickup: null, return: null },
+    payments: [],
+    paid_total: 0,
+    balance_due: Number(row.total_price),
     cancellation: {
       free_hours: Number(row.cancellation_free_hours),
       free_until: freeUntil.toISOString(),
@@ -134,7 +164,7 @@ function toReservation(row) {
   };
 }
 
-async function expireStaleHolds(db) {
+export async function expireStaleHolds(db) {
   // The function lives in schema.sql; calling it before reads/writes
   // keeps statuses honest without a background job.
   await db.query("select expire_reservation_holds()");
@@ -147,6 +177,225 @@ async function loadReservation(db, id) {
   return rows[0] ?? null;
 }
 
+export function toInspection(row) {
+  return {
+    id: row.id,
+    type: row.type,
+    odometer_km: row.odometer_km,
+    fuel_level: row.fuel_level,
+    notes: row.notes,
+    created_at: row.created_at,
+  };
+}
+
+export function toPayment(row) {
+  return {
+    id: row.id,
+    amount: Number(row.amount),
+    method: row.method,
+    status: row.status,
+    paid_at: row.paid_at,
+    created_at: row.created_at,
+  };
+}
+
+/** Money in centimes, so 0.1 + 0.2 style float drift never shows. */
+export function toCentimes(amount) {
+  return Math.round(Number(amount) * 100);
+}
+
+export function fromCentimes(centimes) {
+  return centimes / 100;
+}
+
+/**
+ * Attach inspections, payments, paid_total and balance_due to
+ * reservation objects (two batch queries, whatever the list size).
+ * balance_due = total_price - sum(payments with status 'paid');
+ * the caution (deposit) is separate money held at the agency and
+ * never counts toward the rental price.
+ */
+export async function enrichReservations(db, reservations) {
+  if (reservations.length === 0) return reservations;
+  const ids = reservations.map((r) => r.id);
+  const placeholders = ids.map((_, i) => `$${i + 1}`).join(", ");
+  const [inspections, payments] = await Promise.all([
+    db.query(
+      `select id, reservation_id, type, odometer_km, fuel_level, notes,
+              created_at
+       from inspections where reservation_id in (${placeholders})`,
+      ids,
+    ),
+    db.query(
+      `select id, reservation_id, amount, method, status, paid_at, created_at
+       from payments where reservation_id in (${placeholders})
+       order by paid_at asc nulls last, created_at asc`,
+      ids,
+    ),
+  ]);
+  const byId = new Map(reservations.map((r) => [r.id, r]));
+  for (const row of inspections.rows) {
+    const reservation = byId.get(row.reservation_id);
+    if (reservation) reservation.inspections[row.type] = toInspection(row);
+  }
+  for (const row of payments.rows) {
+    const reservation = byId.get(row.reservation_id);
+    if (reservation) reservation.payments.push(toPayment(row));
+  }
+  for (const reservation of reservations) {
+    const paidCentimes = reservation.payments
+      .filter((payment) => payment.status === "paid")
+      .reduce((sum, payment) => sum + toCentimes(payment.amount), 0);
+    reservation.paid_total = fromCentimes(paidCentimes);
+    reservation.balance_due = fromCentimes(
+      Math.max(0, toCentimes(reservation.total_price) - paidCentimes),
+    );
+  }
+  return reservations;
+}
+
+/** One reservation object, enriched, or null. */
+export async function loadReservationObject(db, id) {
+  const row = await loadReservation(db, id);
+  if (!row) return null;
+  const [reservation] = await enrichReservations(db, [toReservation(row)]);
+  return reservation;
+}
+
+/**
+ * Load the raw reservation row and who is asking. Someone who is
+ * neither the client owner nor a member of the owning agency gets
+ * 404, so the API never reveals the reservation exists.
+ */
+export async function loadReservationForActor(db, req, id) {
+  if (!isUuid(id)) throw new ApiError(404, "Réservation introuvable.");
+  const row = await loadReservation(db, id);
+  if (!row) throw new ApiError(404, "Réservation introuvable.");
+  const isClientOwner = row.client_id === req.user.id;
+  const isAgencyMember =
+    req.user.agency_id !== null && row.agency_id === req.user.agency_id;
+  if (!isClientOwner && !isAgencyMember) {
+    throw new ApiError(404, "Réservation introuvable.");
+  }
+  return { row, isClientOwner, isAgencyMember };
+}
+
+/** Writes (inspections, payments) are agency-only: the client owner
+ *  reads them but a write attempt is a clear 403. */
+export function requireAgencyActor(access) {
+  if (!access.isAgencyMember) {
+    throw new ApiError(
+      403,
+      "Seule l'agence peut enregistrer cette information.",
+    );
+  }
+}
+
+/**
+ * Validate an inspection payload. Odometer and fuel level are
+ * required (that is the point of an état des lieux); notes are
+ * optional free text.
+ */
+export function validateInspection(raw, type) {
+  const label = type === "pickup" ? "au départ" : "au retour";
+  if (!raw || typeof raw !== "object") {
+    throw new ApiError(
+      400,
+      `Indiquez le kilométrage et le niveau de carburant ${label} pour continuer.`,
+    );
+  }
+  const odometer = raw.odometer_km;
+  if (
+    typeof odometer !== "number" ||
+    !Number.isInteger(odometer) ||
+    odometer < 0 ||
+    odometer > 2_000_000
+  ) {
+    throw new ApiError(
+      400,
+      `Kilométrage ${label} invalide (nombre entier de kilomètres).`,
+    );
+  }
+  if (!FUEL_LEVELS.includes(raw.fuel_level)) {
+    throw new ApiError(400, `Niveau de carburant ${label} invalide.`);
+  }
+  const notes = String(raw.notes ?? "").trim();
+  if (notes.length > 500) {
+    throw new ApiError(400, "La note d'état des lieux est trop longue (500 caractères maximum).");
+  }
+  return { odometer_km: odometer, fuel_level: raw.fuel_level, notes };
+}
+
+/**
+ * Insert or correct one inspection inside a transaction.
+ * The return odometer can never be lower than the pickup one when
+ * both are known (400, and the caller's transaction rolls back, so
+ * a refused return does not close the rental). A return inspection
+ * also raises the vehicle's mileage_km when it is higher — the
+ * fleet figure only ever moves forward.
+ */
+export async function upsertInspection(tx, { row, type, inspection, actorId }) {
+  const otherType = type === "pickup" ? "return" : "pickup";
+  const other = await tx.query(
+    "select odometer_km from inspections where reservation_id = $1 and type = $2",
+    [row.id, otherType],
+  );
+  const otherOdometer = other.rows[0]?.odometer_km ?? null;
+  if (otherOdometer !== null) {
+    const pickupKm = type === "pickup" ? inspection.odometer_km : otherOdometer;
+    const returnKm = type === "return" ? inspection.odometer_km : otherOdometer;
+    if (returnKm < pickupKm) {
+      throw new ApiError(
+        400,
+        "Le kilométrage au retour ne peut pas être inférieur à celui du départ.",
+      );
+    }
+  }
+
+  const existing = await tx.query(
+    "select id from inspections where reservation_id = $1 and type = $2",
+    [row.id, type],
+  );
+  const inserted = await tx.query(
+    `insert into inspections
+       (reservation_id, type, odometer_km, fuel_level, notes, created_by)
+     values ($1, $2, $3, $4, $5, $6)
+     on conflict (reservation_id, type) do update
+       set odometer_km = excluded.odometer_km,
+           fuel_level = excluded.fuel_level,
+           notes = excluded.notes
+     returning id, reservation_id, type, odometer_km, fuel_level, notes,
+               created_at`,
+    [
+      row.id,
+      type,
+      inspection.odometer_km,
+      inspection.fuel_level,
+      inspection.notes,
+      actorId,
+    ],
+  );
+
+  if (type === "return") {
+    await tx.query(
+      `update vehicles set mileage_km = $2
+       where id = $1 and mileage_km < $2`,
+      [row.vehicle_id, inspection.odometer_km],
+    );
+  }
+
+  await audit(tx, {
+    agencyId: row.agency_id,
+    actorId,
+    action:
+      existing.rows.length > 0
+        ? `inspection.${type}_updated`
+        : `inspection.${type}_recorded`,
+    reservationId: row.id,
+  });
+  return inserted.rows[0];
+}
+
 async function audit(db, { agencyId, actorId, action, reservationId }) {
   await db.query(
     `insert into audit_logs (agency_id, actor_id, action, entity, entity_id)
@@ -155,7 +404,9 @@ async function audit(db, { agencyId, actorId, action, reservationId }) {
   );
 }
 
-export function createReservationsRouter({ db, requireAuth }) {
+// `limiters.booking` comes from app.js (rate limiting, v1.1):
+// 20 booking creations / hour per signed-in client by default.
+export function createReservationsRouter({ db, requireAuth, limiters = {} }) {
   const router = Router();
   router.use(requireAuth);
 
@@ -163,6 +414,7 @@ export function createReservationsRouter({ db, requireAuth }) {
   router.post(
     "/",
     requireRole("client"),
+    ...(limiters.booking ? [limiters.booking] : []),
     asyncHandler(async (req, res) => {
       const body = req.body ?? {};
       const vehicleId = body.vehicle_id;
@@ -311,7 +563,7 @@ export function createReservationsRouter({ db, requireAuth }) {
         throw error;
       }
 
-      const reservation = toReservation(await loadReservation(db, inserted.id));
+      const reservation = await loadReservationObject(db, inserted.id);
       res.status(201).json({ reservation });
     }),
   );
@@ -328,7 +580,11 @@ export function createReservationsRouter({ db, requireAuth }) {
          order by r.created_at desc`,
         [req.user.id],
       );
-      res.json({ reservations: rows.map(toReservation) });
+      const reservations = await enrichReservations(
+        db,
+        rows.map(toReservation),
+      );
+      res.json({ reservations });
     }),
   );
 
@@ -385,6 +641,15 @@ export function createReservationsRouter({ db, requireAuth }) {
         }
       }
 
+      // Pickup and return require their inspection in the same
+      // request (Phase 9). Validated before the transaction, and
+      // the odometer cross-check runs inside it, so a refused
+      // inspection never leaves a half-moved status behind.
+      const inspectionType = INSPECTION_FOR_TARGET[target] ?? null;
+      const inspection = inspectionType
+        ? validateInspection(req.body?.inspection, inspectionType)
+        : null;
+
       const updated = await db.transaction(async (tx) => {
         // The status condition makes two simultaneous actions safe:
         // only the first one wins, the second gets a 409.
@@ -406,10 +671,18 @@ export function createReservationsRouter({ db, requireAuth }) {
           action: `reservation.status.${target}`,
           reservationId: row.id,
         });
+        if (inspection) {
+          await upsertInspection(tx, {
+            row,
+            type: inspectionType,
+            inspection,
+            actorId: req.user.id,
+          });
+        }
         return result.rows[0];
       });
 
-      const reservation = toReservation(await loadReservation(db, updated.id));
+      const reservation = await loadReservationObject(db, updated.id);
       res.json({ reservation });
     }),
   );
@@ -445,6 +718,10 @@ export function agencyReservationsHandler(db) {
                   r.starts_at asc`,
         [req.user.agency_id, statut],
       );
-      res.json({ reservations: rows.map(toReservation) });
+      const reservations = await enrichReservations(
+        db,
+        rows.map(toReservation),
+      );
+      res.json({ reservations });
   });
 }

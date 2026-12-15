@@ -1,4 +1,4 @@
-# Déploiement Sayara sur Vercel (Phase 6)
+# Déploiement Sayara sur Vercel (préparé en Phase 6, code final v1.1.0)
 
 Objectif : un seul projet Vercel sert le site **et** l'API, sur le
 même domaine, avec la base Neon que tu as déjà. Le développement
@@ -15,7 +15,11 @@ local ne change pas (`npm run dev` + `npm run dev:api`).
 - `vercel.json` dit à Vercel : construire avec `npm run build`,
   envoyer `/api/*` vers la fonction, et renvoyer `index.html` pour
   les autres routes (navigation React Router). Les fichiers
-  statiques (logo, favicon, JS/CSS) sont servis avant les rewrites.
+  statiques (logo, favicon, JS/CSS, et depuis la v1.1 les 15 photos
+  `public/cars/*.webp` des véhicules du seed) sont servis avant les
+  rewrites : rien à configurer pour les photos, elles partent avec
+  le build. Les photos envoyées par les agences vivent en base
+  (data URIs plafonnées), pas sur le disque de Vercel.
 - Même domaine pour le site et l'API = pas d'adresse d'API à
   configurer dans le frontend, et pas de problème CORS. C'est pour
   ça qu'on ne met **pas** `VITE_API_URL` sur Vercel.
@@ -31,10 +35,34 @@ local ne change pas (`npm run dev` + `npm run dev:api`).
   de façon fiable). Le document OpenAPI lui-même est servi par
   l'API : `/api/openapi.json` marche toujours.
 
-## Étape 0 — pousser le code d'abord
+## Étape 0 — migrer la base une fois, puis pousser le code
 
-Vercel déploie depuis GitHub, donc Phase 5 + Phase 6 doivent être
-poussées avant. Depuis le dossier à jour (avec ton `backend/.env`
+**D'abord la base (v1.1)** : le nouveau code a besoin de la
+migration v1.1 (galerie photos, `maintenance_records`, photos du
+seed). Elle est idempotente et ne supprime rien, et elle reste
+compatible avec l'ancien code — donc l'ordre le plus sûr est :
+**`db:init` contre Neon d'abord, push/déploiement ensuite**. (Si tu
+déploies d'abord, lance `db:init` juste après : entre les deux, les
+nouvelles routes photos/entretien répondront en erreur, le reste du
+site continuera de marcher.) Depuis ton dossier à jour, avec ton
+`backend/.env` pointant sur Neon :
+
+```powershell
+npm run db:init
+```
+
+Tu dois voir « migration v1.1 photos + historique entretien » et le
+compte des agences/véhicules. Relancer le script est sans danger :
+comptes, réservations et photos personnalisées sont conservés, les
+photos du seed ne remplissent que les `photo_url` encore vides.
+
+**Ensuite le code** : Vercel déploie depuis GitHub, donc tout le
+code final (v1.1.0, Phases 1–11) doit être poussé avant. Vérifié
+contre l'arbre réel : `api/index.js` existe, `vercel.json` réécrit
+`/api` et `/api/*` vers la fonction puis tout le reste vers
+`index.html` (fallback SPA), le build est `npm run build` vers
+`dist/`, et `public/cars/` contient les 15 photos. Depuis le
+dossier à jour (avec ton `backend/.env`
 et le dossier `.git` repris de l'ancien dossier) :
 
 ```powershell
@@ -50,7 +78,7 @@ propre :
 
 ```powershell
 git add .
-git commit -m "Phase 5 fleet management + Phase 6 Vercel deployment setup"
+git commit -m "Sayara v1.1.0 - real photos, gallery upload, maintenance history, clients, printable document, rate limiting (Phase 11)"
 git push
 ```
 
@@ -83,7 +111,11 @@ l'environnement **Production** :
 | `NODE_ENV` | `production` | |
 
 Ne mets **pas** `VITE_API_URL` sur Vercel, et pas de `PORT` non
-plus (Vercel gère le port de la fonction).
+plus (Vercel gère le port de la fonction). Aucune variable
+supplémentaire pour la v1.1 : les photos du seed sont des fichiers
+statiques du build, les photos envoyées vont en base, et la limite
+de corps de 900 ko de la route d'envoi est dans le code (le reste
+de l'API reste à 100 ko).
 
 ## Étape 3 — déployer et vérifier
 
@@ -92,16 +124,23 @@ remplaçant par ton adresse :
 
 1. `https://<projet>.vercel.app/` — la page d'accueil Sayara.
 2. `https://<projet>.vercel.app/vehicules` — le catalogue avec les
-   véhicules réels de ta base Neon, **sans** l'avis « données
-   fictives / démonstration ». Si l'avis apparaît, l'API ne répond
-   pas (voir dépannage).
+   véhicules réels de ta base Neon, **avec leurs vraies photos** et
+   **sans** l'avis « données fictives / démonstration ». Si l'avis
+   apparaît, l'API ne répond pas (voir dépannage) ; si les photos
+   manquent mais que les véhicules sont là, c'est le `db:init` v1.1
+   qui n'a pas encore tourné contre Neon (étape 0).
+   `https://<projet>.vercel.app/cars/dacia-logan.webp` doit aussi
+   répondre 200 (fichier statique du build).
 3. `https://<projet>.vercel.app/api/health` — doit répondre
    `{"status":"ok","service":"sayara-api"}`.
 4. `https://<projet>.vercel.app/api/docs` — la documentation
    Swagger ; et `/api/openapi.json` le document brut.
 5. Crée un compte client sur le site déployé, connecte-toi,
-   réserve un véhicule, puis annule la réservation depuis ton
-   espace client. C'est le vrai test de bout en bout.
+   réserve un véhicule, ouvre son document imprimable, puis annule
+   la réservation depuis ton espace client. Connecte-toi ensuite
+   comme agence et envoie une photo de véhicule (galerie) : elle
+   doit apparaître dans le catalogue. C'est le vrai test de bout
+   en bout, envoi de photo inclus.
 6. Recharge une page profonde directement (par exemple
    `/vehicules` en tapant l'adresse) : elle doit s'afficher, pas
    une 404 Vercel. C'est le rewrite SPA de `vercel.json`.
@@ -130,6 +169,10 @@ une panne ; recharge une fois.
 4. Envoie le lien à Muse pour vérification indépendante avant de
    l'ajouter au README et au portfolio. Aucun lien n'est revendiqué
    tant qu'il n'a pas été ouvert et vérifié.
+5. Rends `og:image` absolue dans `index.html`
+   (`https://<ton-projet>.vercel.app/hero-night-1280.webp`) : en
+   relatif, certains aperçus de partage l'ignorent. Le commentaire
+   dans le fichier le rappelle.
 
 ## Dépannage
 
@@ -148,8 +191,16 @@ une panne ; recharge une fois.
 - **500 sur les routes qui touchent la base, health OK** : regarde
   les logs de la fonction (projet Vercel → Logs). Causes
   fréquentes : `DATABASE_URL` non poolée ou tronquée au copier-
-  coller, base Neon en pause, ou migration Phase 5 pas encore
-  appliquée (`npm run db:init` en local contre Neon, une fois).
+  coller, base Neon en pause, ou migration pas encore appliquée
+  (`npm run db:init` en local contre Neon, une fois — il applique
+  Phase 5 et v1.1, sans rien supprimer).
+- **L'envoi de photo échoue en 413 ou « Photo trop volumineuse »** :
+  le navigateur redimensionne avant l'envoi, donc ça ne doit arriver
+  que sur une image très détaillée ; réessaie avec une photo plus
+  simple. Un refus HEIC est normal (convertir ou régler l'iPhone
+  sur « Le plus compatible »). Si **toutes** les routes photos /
+  historique d'entretien répondent 500, c'est la migration v1.1 qui
+  manque : `npm run db:init` contre Neon, puis recharge.
 - **Première visite lente** : démarrage à froid de la fonction +
   réveil Neon. Normal sur les offres gratuites ; les requêtes
   suivantes sont rapides.

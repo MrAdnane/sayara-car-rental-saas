@@ -1,4 +1,5 @@
-// Authentication routes: register, login, current user.
+// Authentication routes: register, login, current user, profile
+// edit and password change (Phase 9).
 //
 // New accounts are ALWAYS clients. The role is never read from the
 // request body, because the body is controlled by the person signing
@@ -66,11 +67,21 @@ export async function loadMe(db, userId) {
   };
 }
 
-export function createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth }) {
+// `limiters` comes from app.js (rate limiting, v1.1): login is an
+// array of two middlewares (IP + e-mail, then IP), register one.
+// Absent = no limiting (router used standalone in a test).
+export function createAuthRouter({
+  db,
+  jwtSecret,
+  bcryptRounds,
+  requireAuth,
+  limiters = {},
+}) {
   const router = Router();
 
   router.post(
     "/register",
+    ...(limiters.register ? [limiters.register] : []),
     asyncHandler(async (req, res) => {
       const body = req.body ?? {};
       const fullName = requireText(
@@ -113,6 +124,7 @@ export function createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth }) {
 
   router.post(
     "/login",
+    ...(limiters.login ?? []),
     asyncHandler(async (req, res) => {
       const body = req.body ?? {};
       const email = cleanEmail(body.email);
@@ -147,6 +159,98 @@ export function createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth }) {
       const me = await loadMe(db, req.user.id);
       if (!me) throw new ApiError(401, "Session invalide ou expirée.");
       res.json(me);
+    }),
+  );
+
+  // PATCH /api/auth/me — edit my own name / phone (any signed-in
+  // user). The e-mail is the login identity and is deliberately not
+  // editable here; role and agency fields in the body are ignored.
+  // Sending phone as null or "" clears it.
+  router.patch(
+    "/me",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = req.body ?? {};
+      const hasName = body.full_name !== undefined;
+      const hasPhone = body.phone !== undefined;
+      if (!hasName && !hasPhone) {
+        throw new ApiError(400, "Aucune modification à enregistrer.");
+      }
+      const fullName = hasName
+        ? requireText(body.full_name, "Indiquez votre nom complet.")
+        : req.user.full_name;
+      if (fullName.length > 80) {
+        throw new ApiError(400, "Le nom est trop long (80 caractères maximum).");
+      }
+      const phone = hasPhone
+        ? validateOptionalPhone(body.phone)
+        : req.user.phone;
+
+      await db.transaction(async (tx) => {
+        await tx.query(
+          "update users set full_name = $2, phone = $3 where id = $1",
+          [req.user.id, fullName, phone],
+        );
+        await tx.query(
+          `insert into audit_logs (agency_id, actor_id, action, entity, entity_id)
+           values ($1, $2, 'profile.updated', 'user', $2)`,
+          [req.user.agency_id, req.user.id],
+        );
+      });
+
+      res.json(await loadMe(db, req.user.id));
+    }),
+  );
+
+  // POST /api/auth/change-password — the current password is
+  // required and checked with bcrypt; the new one follows the same
+  // rule as registration (8 characters minimum). A wrong current
+  // password is a 400, not a 401: the session itself is valid.
+  router.post(
+    "/change-password",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      const body = req.body ?? {};
+      const current =
+        typeof body.current_password === "string" ? body.current_password : "";
+      if (!current) {
+        throw new ApiError(400, "Indiquez votre mot de passe actuel.");
+      }
+      const next = validatePassword(body.new_password);
+      if (next === current) {
+        throw new ApiError(
+          400,
+          "Le nouveau mot de passe doit être différent de l'actuel.",
+        );
+      }
+
+      const { rows } = await db.query(
+        "select password_hash from users where id = $1",
+        [req.user.id],
+      );
+      const ok =
+        rows.length > 0 &&
+        (await bcrypt.compare(current, rows[0].password_hash));
+      if (!ok) {
+        throw new ApiError(400, "Mot de passe actuel incorrect.");
+      }
+
+      const passwordHash = await bcrypt.hash(next, bcryptRounds);
+      await db.transaction(async (tx) => {
+        await tx.query(
+          "update users set password_hash = $2 where id = $1",
+          [req.user.id, passwordHash],
+        );
+        await tx.query(
+          `insert into audit_logs (agency_id, actor_id, action, entity, entity_id)
+           values ($1, $2, 'profile.password_changed', 'user', $2)`,
+          [req.user.agency_id, req.user.id],
+        );
+      });
+
+      // The JWT stays valid (it only carries the user id); other
+      // sessions are not revoked — documented in PHASE9.md.
+      res.json({ changed: true });
     }),
   );
 

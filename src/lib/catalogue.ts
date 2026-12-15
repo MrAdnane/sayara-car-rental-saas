@@ -4,6 +4,7 @@
 // periods server-side; this layer only gives fast, friendly feedback
 // and powers the clearly-labelled demonstration preview.
 
+import { localeFor, translate, type Lang } from "./i18n";
 import type { CatalogueVehicle } from "./types";
 
 export type SortOrder = "prix-asc" | "prix-desc";
@@ -77,24 +78,43 @@ export interface DateErrors {
   returnDate?: string;
 }
 
+const dateMessages = {
+  fr: {
+    pickupMissing: "Choisissez une date de départ.",
+    pickupPast: "La date de départ ne peut pas être dans le passé.",
+    returnMissing: "Choisissez une date de retour.",
+    returnBefore: "Le retour doit être après le départ (au moins 1 jour).",
+    tooLong: `La durée maximale est de ${MAX_RENTAL_DAYS} jours.`,
+  },
+  en: {
+    pickupMissing: "Choose a pickup date.",
+    pickupPast: "The pickup date cannot be in the past.",
+    returnMissing: "Choose a return date.",
+    returnBefore: "Return must be after pickup (at least 1 day).",
+    tooLong: `The maximum rental length is ${MAX_RENTAL_DAYS} days.`,
+  },
+} as const;
+
 export function validateSearchDates(
   pickup: string,
   returnDate: string,
   today = new Date(),
+  lang: Lang = "fr",
 ): DateErrors {
+  const messages = dateMessages[lang];
   const errors: DateErrors = {};
   const todayValue = toDateInputValue(today);
   if (!parseDateInput(pickup)) {
-    errors.pickup = "Choisissez une date de départ.";
+    errors.pickup = messages.pickupMissing;
   } else if (pickup < todayValue) {
-    errors.pickup = "La date de départ ne peut pas être dans le passé.";
+    errors.pickup = messages.pickupPast;
   }
   if (!parseDateInput(returnDate)) {
-    errors.returnDate = "Choisissez une date de retour.";
+    errors.returnDate = messages.returnMissing;
   } else if (!errors.pickup && rentalDays(pickup, returnDate) < 1) {
-    errors.returnDate = "Le retour doit être après le départ (au moins 1 jour).";
+    errors.returnDate = messages.returnBefore;
   } else if (rentalDays(pickup, returnDate) > MAX_RENTAL_DAYS) {
-    errors.returnDate = `La durée maximale est de ${MAX_RENTAL_DAYS} jours.`;
+    errors.returnDate = messages.tooLong;
   }
   return errors;
 }
@@ -118,32 +138,40 @@ export function estimateTotal(
   return Math.max(0, days) * Number(vehicle.daily_price);
 }
 
-/** "1 200 MAD" — French grouping, no decimals for whole dirhams. */
-export function formatMad(amount: number): string {
-  const formatted = new Intl.NumberFormat("fr-FR", {
+/** "1 200 MAD" — locale grouping, no decimals for whole dirhams. */
+export function formatMad(amount: number, lang: Lang = "fr"): string {
+  const formatted = new Intl.NumberFormat(localeFor(lang), {
     maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
   }).format(amount);
   return `${formatted} MAD`;
 }
 
-export function transmissionLabel(value: string): string {
-  return value === "automatic" ? "Automatique" : "Manuelle";
+export function transmissionLabel(value: string, lang: Lang = "fr"): string {
+  return translate(
+    lang,
+    value === "automatic" ? "transmission.automatic" : "transmission.manual",
+  );
 }
 
-export function fuelLabel(value: string): string {
+export function fuelLabel(value: string, lang: Lang = "fr"): string {
   switch (value) {
     case "diesel":
-      return "Diesel";
+      return translate(lang, "fuel.diesel");
     case "hybrid":
-      return "Hybride";
+      return translate(lang, "fuel.hybrid");
     case "electric":
-      return "Électrique";
+      return translate(lang, "fuel.electric");
     default:
-      return "Essence";
+      return translate(lang, "fuel.petrol");
   }
 }
 
-export type SilhouetteKind = "citadine" | "berline" | "suv" | "utilitaire";
+export type SilhouetteKind =
+  | "citadine"
+  | "berline"
+  | "suv"
+  | "utilitaire"
+  | "prestige";
 
 /**
  * Which hand-drawn silhouette represents a vehicle. Model first
@@ -266,4 +294,18 @@ export function distinctValues(values: (string | null | undefined)[]): string[] 
   return [...new Set(values.filter((v): v is string => Boolean(v)))].sort(
     (a, b) => a.localeCompare(b, "fr"),
   );
+}
+
+/**
+ * Catalogue URL for the landing hero search card. City is optional;
+ * dates always travel so the catalogue opens on the chosen period.
+ */
+export function heroSearchPath(
+  city: string,
+  pickup: string,
+  returnDate: string,
+): string {
+  const params = new URLSearchParams({ depart: pickup, retour: returnDate });
+  if (city) params.set("ville", city);
+  return `/vehicules?${params.toString()}`;
 }

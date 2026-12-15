@@ -1,31 +1,84 @@
 @import "tailwindcss";
 
 /*
- * Sayara design tokens. Warm paper, deep green ink, one sand accent.
- * Flat colour and hairlines only: no gradients, no glass, no glow.
- * See docs/DESIGN.md for the rationale and contrast ratios.
+ * Sayara design tokens — premium night palette inspired by Atlas
+ * Fleet, kept in Sayara's own identity: deep navy, rich blue,
+ * warm amber (Moroccan night lights).
+ *
+ * Two themes share these semantic tokens. Light is the original
+ * off-white content look; dark (the default, see src/lib/theme.ts)
+ * redefines the surface/text tokens below under
+ * [data-theme="dark"] so every component flips without branching.
+ * Brand tokens (navy, blue, amber, cloud-muted, line-dark) never
+ * change: the header, hero, footer and sidebar are navy in both.
+ * See docs/DESIGN.md for rationale and contrast ratios.
  */
 @theme {
-  --color-paper: #f7f3ec;
-  --color-paper-deep: #efe7d8;
-  --color-surface: #fffdf8;
-  --color-ink: #1b1f1c;
-  --color-muted: #55615a;
-  --color-green: #123b2f;
-  --color-green-deep: #0c2b21;
-  --color-sand: #c98a2d;
-  --color-sand-ink: #8a5a14;
-  --color-sand-pale: #e9d9b8;
-  --color-line: #ddd2bd;
-  --color-line-dark: #2a4a3e;
+  --color-navy: #07182e;
+  --color-navy-2: #0b2440;
+  --color-navy-3: #12325a;
+  --color-blue: #2563eb;
+  /* Hover fill for primary buttons: fixed in both themes, because
+     white text must stay readable on it. blue-ink below is the
+     link/price colour and lightens in dark mode instead. */
+  --color-blue-hover: #1d5fd1;
+  --color-blue-ink: #1d5fd1;
+  --color-blue-pale: #dbeafe;
+  --color-amber: #e8a33d;
+  --color-amber-ink: #9a6206;
+  --color-amber-pale: #fbeed3;
+  --color-cloud: #f5f7fa;
+  --color-mist: #e8eef6;
+  --color-surface: #ffffff;
+  /* Headings on content surfaces. Separate from navy (a surface
+     colour) so headings can turn off-white in dark mode while
+     navy bands stay navy. */
+  --color-heading: #07182e;
+  --color-ink: #0c1e33;
+  --color-muted: #4c6076;
+  --color-cloud-muted: #c7d6e8;
+  --color-line: #dce4ee;
+  --color-line-dark: #1e3a5c;
   --color-danger: #7a1f1f;
-  --color-danger-bg: #f6e8e2;
-  --color-success-bg: #e6eee4;
-  --color-warning-bg: #f3e8cf;
+  --color-danger-bg: #f9e9e7;
+  --color-success: #14532d;
+  --color-success-bg: #e4f0e6;
+  --color-warning-bg: #fbf0da;
 
-  --font-display: "Fraunces", Georgia, "Times New Roman", serif;
-  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
+  --font-display: "Inter Variable", Inter, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system,
+    "Segoe UI", sans-serif;
+}
+
+:root {
+  color-scheme: light;
+}
+
+/*
+ * Dark theme: deep navy, never pure black. The page (cloud) sits
+ * one step darker than the navy sidebar/header so they still read
+ * as distinct bands; cards (surface) are one step lighter than
+ * the page; mist panels/chips lighter again. Text is off-white,
+ * muted text stays AA, amber/blue accents carry over.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-cloud: #050f1d;
+  --color-surface: #0b2440;
+  --color-mist: #102c4c;
+  --color-heading: #f5f7fa;
+  --color-ink: #e8eff8;
+  --color-muted: #a9bed4;
+  --color-line: #2c5282;
+  --color-blue-ink: #7db0ff;
+  --color-amber-ink: #f0b45c;
+  --color-amber-pale: #3d2c10;
+  --color-danger: #f3a49d;
+  --color-danger-bg: #3d1a20;
+  --color-success: #8fd6a4;
+  --color-success-bg: #143626;
+  --color-warning-bg: #3d2c10;
 }
 
 html {
@@ -33,16 +86,132 @@ html {
 }
 
 body {
-  @apply bg-paper font-sans text-ink antialiased;
+  @apply bg-cloud font-sans text-ink antialiased;
 }
 
 ::selection {
-  background: var(--color-sand-pale);
-  color: var(--color-green-deep);
+  background: var(--color-blue-pale);
+  color: var(--color-navy);
 }
 
-/* One visible focus treatment everywhere: sand ring, offset on paper. */
+:root[data-theme="dark"] ::selection {
+  background: var(--color-blue);
+  color: #ffffff;
+}
+
+/* One visible focus treatment everywhere: blue ring, offset. */
 :focus-visible {
-  outline: 2px solid var(--color-sand-ink);
+  outline: 2px solid var(--color-blue);
   outline-offset: 2px;
+}
+
+/*
+ * Theme switch transition. ThemeProvider adds .theme-transition
+ * to <html> only for the moment of the switch, so the first load
+ * never animates and ordinary hover transitions are untouched.
+ */
+.theme-transition,
+.theme-transition *,
+.theme-transition *::before,
+.theme-transition *::after {
+  transition:
+    background-color 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease,
+    fill 0.25s ease,
+    stroke 0.25s ease !important;
+}
+
+/*
+ * Shadows in dark mode: one soft black shadow instead of the
+ * light-mode elevations, so cards separate from the page without
+ * a pale glow. Borders do most of the work.
+ */
+:root[data-theme="dark"]
+  :where(.shadow-sm, .shadow-md, .shadow-lg, .shadow-xl, .shadow-2xl) {
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+
+/* Subtle entrance for hero copy; disabled for reduced motion. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rise-in {
+  animation: rise-in 0.7s ease-out both;
+}
+.rise-in-delay {
+  animation: rise-in 0.7s ease-out 0.15s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .rise-in,
+  .rise-in-delay {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Print (v1.1 invoice / contract): paper is white with black text
+ * whatever the screen theme is. The semantic tokens are flipped
+ * back to light values, site chrome (header/footer) and screen-only
+ * toolbars (.no-print) are hidden, and the document card loses its
+ * shadow/radius so it reads as a plain sheet.
+ */
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light;
+    --color-cloud: #ffffff;
+    --color-surface: #ffffff;
+    --color-mist: #f3f3f3;
+    --color-heading: #000000;
+    --color-ink: #111111;
+    --color-muted: #444444;
+    --color-line: #bbbbbb;
+    --color-blue-ink: #111111;
+    --color-amber-ink: #444444;
+    --color-danger: #111111;
+    --color-danger-bg: #ffffff;
+    --color-success: #111111;
+    --color-success-bg: #ffffff;
+    --color-warning-bg: #ffffff;
+  }
+
+  body {
+    background: #ffffff;
+  }
+
+  header,
+  footer,
+  aside,
+  .no-print {
+    display: none !important;
+  }
+
+  .print-document {
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  @page {
+    margin: 16mm;
+  }
 }

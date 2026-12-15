@@ -1,3 +1,4 @@
+import { translate, type Lang } from "./i18n";
 import type { ProfileRole } from "./types";
 
 /**
@@ -23,29 +24,35 @@ export const AREA_ROLES: Record<string, ProfileRole[]> = {
   "/espace-client": ["client", "agency_owner", "agent", "super_admin"],
   "/espace-agence": ["agency_owner", "agent"],
   "/admin": ["super_admin"],
+  // Agency onboarding lives on its own page, not in the client space.
+  "/devenir-agence": ["client", "agency_owner", "agent"],
+  // Printable invoice / contract: the two parties only. The super
+  // admin is excluded (aggregates, never private documents); the
+  // API enforces the same rule with a 404.
+  "/reservations/:id/document": ["client", "agency_owner", "agent"],
 };
 
-export function roleLabel(role: ProfileRole): string {
+export function roleLabel(role: ProfileRole, lang: Lang = "fr"): string {
   switch (role) {
     case "super_admin":
-      return "Super admin";
+      return translate(lang, "role.superAdmin");
     case "agency_owner":
-      return "Propriétaire d'agence";
+      return translate(lang, "role.agencyOwner");
     case "agent":
-      return "Agent d'agence";
+      return translate(lang, "role.agent");
     case "client":
-      return "Client";
+      return translate(lang, "role.client");
   }
 }
 
-export function agencyStatusLabel(status: string): string {
+export function agencyStatusLabel(status: string, lang: Lang = "fr"): string {
   switch (status) {
     case "approved":
-      return "Approuvée";
+      return translate(lang, "agencyStatus.approved");
     case "pending":
-      return "En attente de validation";
+      return translate(lang, "agencyStatus.pending");
     case "suspended":
-      return "Suspendue";
+      return translate(lang, "agencyStatus.suspended");
     default:
       return status;
   }

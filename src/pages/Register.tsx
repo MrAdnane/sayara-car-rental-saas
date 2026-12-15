@@ -9,10 +9,12 @@ import {
 } from "../lib/validation";
 import { Alert, Eyebrow, Field, btnPrimary } from "../components/ui";
 import { AuthShell } from "../components/AuthShell";
+import { useLanguage } from "../i18n/LanguageContext";
 import { ApiUnavailable } from "./ApiUnavailable";
 
 export function Register() {
   const { apiReachable, register } = useAuth();
+  const { lang, t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from;
@@ -28,7 +30,7 @@ export function Register() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const fieldErrors = validateRegister({ fullName, email, password, phone });
+    const fieldErrors = validateRegister({ fullName, email, password, phone }, lang);
     setErrors(fieldErrors);
     setFormError(null);
     if (Object.keys(fieldErrors).length > 0) return;
@@ -46,7 +48,7 @@ export function Register() {
       navigate(from ?? "/espace-client", { replace: true });
     } catch (error) {
       setFormError(
-        authErrorMessage(error instanceof Error ? error.message : ""),
+        authErrorMessage(error instanceof Error ? error.message : "", lang),
       );
     } finally {
       setSubmitting(false);
@@ -55,21 +57,17 @@ export function Register() {
 
   return (
     <AuthShell>
-      <Eyebrow>Un compte, toutes les agences</Eyebrow>
-      <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight text-green-deep">
-        Créer un compte client
+      <Eyebrow>{t("auth.oneAccount")}</Eyebrow>
+      <h1 className="mt-2 font-display text-4xl font-extrabold tracking-tight text-heading">
+        {t("auth.registerTitle")}
       </h1>
-      <p className="mt-2 text-muted">
-        Un seul compte pour réserver chez toutes les agences partenaires.
-        Les agences créent aussi un compte ici, puis demandent leur
-        adhésion depuis leur espace.
-      </p>
+      <p className="mt-2 text-muted">{t("auth.registerSubtitle")}</p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
         {formError && <Alert kind="error">{formError}</Alert>}
         <Field
           id="fullName"
-          label="Nom complet"
+          label={t("auth.fullName")}
           type="text"
           autoComplete="name"
           required
@@ -79,7 +77,7 @@ export function Register() {
         />
         <Field
           id="email"
-          label="Adresse e-mail"
+          label={t("auth.email")}
           type="email"
           autoComplete="email"
           required
@@ -89,7 +87,7 @@ export function Register() {
         />
         <Field
           id="phone"
-          label="Téléphone (optionnel)"
+          label={t("auth.phoneOptional")}
           type="tel"
           autoComplete="tel"
           placeholder="0612345678"
@@ -99,11 +97,11 @@ export function Register() {
         />
         <Field
           id="password"
-          label="Mot de passe"
+          label={t("auth.password")}
           type="password"
           autoComplete="new-password"
           required
-          hint="8 caractères minimum."
+          hint={t("auth.passwordHint")}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           error={errors.password}
@@ -113,14 +111,14 @@ export function Register() {
           disabled={submitting}
           className={`${btnPrimary} w-full`}
         >
-          {submitting ? "Création du compte…" : "Créer mon compte"}
+          {submitting ? t("auth.creating") : t("auth.createMine")}
         </button>
       </form>
 
       <p className="mt-5 text-sm text-muted">
-        Déjà un compte ?{" "}
-        <Link to="/connexion" state={from ? { from } : undefined} className="font-semibold text-green underline decoration-sand decoration-2 underline-offset-4">
-          Se connecter
+        {t("auth.haveAccount")}{" "}
+        <Link to="/connexion" state={from ? { from } : undefined} className="font-semibold text-heading underline decoration-amber decoration-2 underline-offset-4">
+          {t("nav.login")}
         </Link>
       </p>
     </AuthShell>

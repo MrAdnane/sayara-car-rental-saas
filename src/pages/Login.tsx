@@ -9,10 +9,12 @@ import {
 } from "../lib/validation";
 import { Alert, Eyebrow, Field, btnPrimary } from "../components/ui";
 import { AuthShell } from "../components/AuthShell";
+import { useLanguage } from "../i18n/LanguageContext";
 import { ApiUnavailable } from "./ApiUnavailable";
 
 export function Login() {
   const { apiReachable, user, profile, loading, login } = useAuth();
+  const { lang, t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const [email, setEmail] = useState("");
@@ -33,7 +35,7 @@ export function Login() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const fieldErrors = validateLogin(email, password);
+    const fieldErrors = validateLogin(email, password, lang);
     setErrors(fieldErrors);
     setFormError(null);
     if (Object.keys(fieldErrors).length > 0) return;
@@ -45,7 +47,7 @@ export function Login() {
       // redirects to the right space for the role.
     } catch (error) {
       setFormError(
-        authErrorMessage(error instanceof Error ? error.message : ""),
+        authErrorMessage(error instanceof Error ? error.message : "", lang),
       );
     } finally {
       setSubmitting(false);
@@ -54,18 +56,15 @@ export function Login() {
 
   return (
     <AuthShell>
-      <Eyebrow>Bon retour</Eyebrow>
-      <h1 className="mt-2 font-display text-4xl font-semibold tracking-tight text-green-deep">Connexion</h1>
-      <p className="mt-2 text-muted">
-        Clients, agences et administration : un seul formulaire, votre
-        espace s'ouvre selon votre rôle.
-      </p>
+      <Eyebrow>{t("auth.welcomeBack")}</Eyebrow>
+      <h1 className="mt-2 font-display text-4xl font-extrabold tracking-tight text-heading">{t("auth.loginTitle")}</h1>
+      <p className="mt-2 text-muted">{t("auth.loginSubtitle")}</p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
         {formError && <Alert kind="error">{formError}</Alert>}
         <Field
           id="email"
-          label="Adresse e-mail"
+          label={t("auth.email")}
           type="email"
           autoComplete="email"
           required
@@ -75,7 +74,7 @@ export function Login() {
         />
         <Field
           id="password"
-          label="Mot de passe"
+          label={t("auth.password")}
           type="password"
           autoComplete="current-password"
           required
@@ -88,12 +87,12 @@ export function Login() {
           disabled={submitting}
           className={`${btnPrimary} w-full`}
         >
-          {submitting ? "Connexion en cours…" : "Se connecter"}
+          {submitting ? t("auth.loggingIn") : t("nav.login")}
         </button>
       </form>
 
       <p className="mt-5 text-sm text-muted">
-        Pas encore de compte ?{" "}
+        {t("auth.noAccount")}{" "}
         <Link
           to="/inscription"
           state={
@@ -101,8 +100,8 @@ export function Login() {
               ? { from: (location.state as { from?: string }).from }
               : undefined
           }
-          className="font-semibold text-green underline decoration-sand decoration-2 underline-offset-4">
-          Créer un compte client
+          className="font-semibold text-heading underline decoration-amber decoration-2 underline-offset-4">
+          {t("footer.createClient")}
         </Link>
       </p>
     </AuthShell>

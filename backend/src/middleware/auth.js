@@ -55,6 +55,33 @@ export function createRequireAuth({ db, jwtSecret }) {
   });
 }
 
+/**
+ * Permission matrix (Phase 9): any agency member (owner or agent)
+ * operates the day-to-day work — fleet, reservations, inspections,
+ * payments, planning, reports, notifications, and reading settings,
+ * branches and categories. Only the owner changes the agency itself:
+ * settings, branches, categories, team and agency name/city.
+ * member_role comes from agency_members, reloaded above on every
+ * request, so a demotion applies on the very next call.
+ */
+export function requireAgencyMember(req) {
+  if (!req.user.agency_id) {
+    throw new ApiError(403, "Aucune agence rattachée à votre compte.");
+  }
+  return req.user.agency_id;
+}
+
+export function requireAgencyOwner(req) {
+  const agencyId = requireAgencyMember(req);
+  if (req.user.member_role !== "owner") {
+    throw new ApiError(
+      403,
+      "Seul le propriétaire de l'agence peut effectuer cette action.",
+    );
+  }
+  return agencyId;
+}
+
 /** Allow only the given platform roles (after requireAuth). */
 export function requireRole(...roles) {
   return (req, _res, next) => {

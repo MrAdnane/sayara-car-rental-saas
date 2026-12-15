@@ -185,9 +185,21 @@ export function createVehiculesRouter({ db }) {
         [startsAt.toISOString(), endsAt.toISOString(), req.params.id],
       );
 
+      // Gallery for the detail page only (max 8 photos, 600 KB
+      // each, enforced on upload). The catalogue list above never
+      // carries gallery data URIs — only the primary photo_url.
+      const gallery = await db.query(
+        `select id, storage_path as url, sort_order, is_primary
+         from vehicle_photos
+         where vehicle_id = $1
+         order by is_primary desc, sort_order asc, created_at asc`,
+        [req.params.id],
+      );
+
       res.json({
         vehicle: toVehicle(detail.rows[0]),
         available: free.rows.length > 0,
+        photos: gallery.rows,
       });
     }),
   );

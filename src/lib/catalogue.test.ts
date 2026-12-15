@@ -6,6 +6,7 @@ import {
   filtersFromSearchParams,
   filtersToSearchParams,
   formatMad,
+  heroSearchPath,
   parseDateInput,
   rentalDays,
   silhouetteKind,
@@ -147,5 +148,34 @@ describe("URL parameters", () => {
     expect(filters.returnDate).toBe("2026-12-17");
     expect(filters.sort).toBe("prix-asc");
     expect(filters.city).toBe("");
+  });
+});
+
+describe("hero search card URL", () => {
+  it("carries dates and city to the catalogue", () => {
+    expect(heroSearchPath("Marrakech", "2026-12-20", "2026-12-23")).toBe(
+      "/vehicules?depart=2026-12-20&retour=2026-12-23&ville=Marrakech",
+    );
+  });
+
+  it("omits the city when every city is selected", () => {
+    const path = heroSearchPath("", "2026-12-20", "2026-12-23");
+    expect(path).toBe("/vehicules?depart=2026-12-20&retour=2026-12-23");
+    const filters = filtersFromSearchParams(
+      new URLSearchParams(path.split("?")[1]),
+    );
+    expect(filters.pickup).toBe("2026-12-20");
+    expect(filters.returnDate).toBe("2026-12-23");
+    expect(filters.city).toBe("");
+  });
+
+  it("validates hero dates in English too", () => {
+    const errors = validateSearchDates(
+      "2026-12-20",
+      "2026-12-20",
+      new Date(2026, 11, 13),
+      "en",
+    );
+    expect(errors.returnDate).toContain("at least 1 day");
   });
 });

@@ -5,7 +5,10 @@ import {
   formatMileage,
   isValidPhotoUrl,
   normalizePlate,
+  maintenanceDueLabel,
+  maintenanceTypeLabel,
   validateMaintenanceForm,
+  validateMaintenanceRecordForm,
   validateVehicleForm,
   type VehicleFormValues,
 } from "./fleet";
@@ -151,5 +154,71 @@ describe("maintenance form validation", () => {
   it("formats mileage in French", () => {
     expect(formatMileage(68500)).toMatch(/68.500 km/);
     expect(formatMileage(0)).toBe("Kilométrage non renseigné");
+  });
+});
+
+describe("maintenance history form and due labels (v1.1)", () => {
+  const validRecord = {
+    service_date: "2026-11-01",
+    type: "oil_change",
+    odometer_km: "68000",
+    provider: "Garage Atlas",
+    cost: "450",
+    notes: "",
+    next_due_km: "78000",
+    next_due_date: "2027-05-01",
+  };
+
+  it("accepts a complete vidange record", () => {
+    expect(validateMaintenanceRecordForm(validRecord, TODAY)).toEqual({});
+    expect(maintenanceTypeLabel("oil_change")).toBe("Vidange");
+    expect(maintenanceTypeLabel("oil_change", "en")).toBe("Oil change");
+  });
+
+  it("refuses future dates and incoherent next-due", () => {
+    expect(
+      validateMaintenanceRecordForm(
+        { ...validRecord, service_date: "2026-12-15" },
+        TODAY,
+      ).service_date,
+    ).toBeTruthy();
+    expect(
+      validateMaintenanceRecordForm(
+        { ...validRecord, next_due_km: "68000" },
+        TODAY,
+      ).next_due_km,
+    ).toBeTruthy();
+    expect(
+      validateMaintenanceRecordForm(
+        { ...validRecord, next_due_date: "2026-11-01" },
+        TODAY,
+      ).next_due_date,
+    ).toBeTruthy();
+    expect(
+      validateMaintenanceRecordForm({ ...validRecord, cost: "-1" }, TODAY)
+        .cost,
+    ).toBeTruthy();
+  });
+
+  it("labels due states in French and English, hides superseded", () => {
+    const due = (status: string, km: number | null, days: number | null) =>
+      maintenanceDueLabel(
+        { due: { status, km_remaining: km, days_remaining: days } } as never,
+      );
+    expect(due("due_soon", 500, null)).toContain("500 km");
+    expect(due("overdue", -200, null)).toContain("En retard");
+    expect(due("overdue", null, -3)).toContain("3 jours");
+    expect(due("due_soon", null, 0)).toBe("Échéance aujourd'hui");
+    expect(due("ok", 9000, 90)).toBe("Échéance à jour");
+    expect(due("superseded", -200, -3)).toBeNull();
+    expect(due("none", null, null)).toBeNull();
+    expect(
+      maintenanceDueLabel(
+        {
+          due: { status: "due_soon", km_remaining: 500, days_remaining: null },
+        } as never,
+        "en",
+      ),
+    ).toContain("Due in 500 km");
   });
 });

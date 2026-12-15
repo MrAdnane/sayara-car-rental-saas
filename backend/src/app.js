@@ -15,6 +15,23 @@ import { createAgencesRouter } from "./routes/agences.js";
 import { createAdminRouter } from "./routes/admin.js";
 import { createReservationsRouter } from "./routes/reservations.js";
 import { createAgenceVehiculesRouter } from "./routes/agenceVehicules.js";
+import { createAgenceParametresRouter } from "./routes/agenceParametres.js";
+import {
+  createAgenceOperationsRouter,
+  createNotificationsRouter,
+} from "./routes/agenceOperations.js";
+import { createAgenceGestionRouter } from "./routes/agenceGestion.js";
+import { createReservationOperationsRouter } from "./routes/reservationOperations.js";
+import { createMaintenanceRecordsRouter } from "./routes/maintenanceRecords.js";
+import { createAgenceClientsRouter } from "./routes/agenceClients.js";
+import { createReservationDocumentRouter } from "./routes/reservationDocument.js";
+import {
+  DEFAULT_RATE_LIMITS,
+  FixedWindowRateLimiter,
+  createRateLimit,
+  ipKey,
+} from "./utils/rateLimit.js";
+import { cleanEmail } from "./utils/validation.js";
 import { openApiDocument } from "./openapi.js";
 
 export function createApp({
@@ -22,6 +39,13 @@ export function createApp({
   jwtSecret,
   clientUrl = "http://localhost:5173",
   bcryptRounds = 12,
+  // Rate limits for login / register / booking creation.
+  // Default: DEFAULT_RATE_LIMITS (utils/rateLimit.js). Pass false
+  // to disable (the big API test suites do: they register and book
+  // far more than a human from one IP), or an object overriding
+  // single entries, e.g. { register: { limit: 3, windowMs: 60000 } }
+  // (the rate-limit API test does exactly that).
+  rateLimits,
 }) {
   if (!db) throw new Error("createApp: db is required");
   if (!jwtSecret) throw new Error("createApp: jwtSecret is required");
@@ -49,26 +73,99 @@ export function createApp({
       },
     })(req, res, next);
   });
+  // Photo upload is the one route with a larger JSON body (a data
+  // URI, capped at 600 KB stored by the route itself): parse it
+  // with an explicit 900kb cap BEFORE the global parser, which
+  // stays at 100kb for everything else. body-parser marks the
+  // request as parsed, so the global parser skips it afterwards.
+  app.post(
+    "/api/agences/vehicules/:id/photos",
+    express.json({ limit: "900kb" }),
+  );
   app.use(express.json({ limit: "100kb" }));
 
   const requireAuth = createRequireAuth({ db, jwtSecret });
+
+  // One limiter per protected endpoint. Keys: login counts per
+  // IP + e-mail and per IP, register per IP, booking per signed-in
+  // client. req.ip honours `trust proxy` above, so behind Vercel
+  // it is the visitor's address. Counters are per process (see
+  // utils/rateLimit.js for the serverless limitation).
+  const limitConfig = { ...DEFAULT_RATE_LIMITS, ...(rateLimits || {}) };
+  const makeLimiter = (name, keyFn, message) =>
+    rateLimits === false
+      ? (_req, _res, next) => next()
+      : createRateLimit({
+          limiter: new FixedWindowRateLimiter(limitConfig[name]),
+          keyFn,
+          message,
+        });
+  const limiters = {
+    login: [
+      makeLimiter(
+        "login",
+        (req) => `${ipKey(req)}:${cleanEmail(req.body?.email)}`,
+        "Trop de tentatives de connexion pour ce compte.",
+      ),
+      makeLimiter(
+        "loginIp",
+        ipKey,
+        "Trop de tentatives de connexion depuis cette adresse.",
+      ),
+    ],
+    register: makeLimiter(
+      "register",
+      ipKey,
+      "Trop de créations de compte depuis cette adresse.",
+    ),
+    booking: makeLimiter(
+      "booking",
+      (req) => `user:${req.user.id}`,
+      "Trop de demandes de réservation en peu de temps.",
+    ),
+  };
 
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok", service: "sayara-api" });
   });
   app.use(
     "/api/auth",
-    createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth }),
+    createAuthRouter({ db, jwtSecret, bcryptRounds, requireAuth, limiters }),
   );
   app.use("/api/vehicules", createVehiculesRouter({ db }));
   app.use("/api/agences", createAgencesRouter({ db, requireAuth }));
   // Fleet management shares the /api/agences prefix; mounted second
   // so unknown paths still fall through to the French 404 below.
   app.use("/api/agences", createAgenceVehiculesRouter({ db, requireAuth }));
+  // Settings + branches (Phase 7), same prefix, same fall-through.
+  app.use("/api/agences", createAgenceParametresRouter({ db, requireAuth }));
+  // Planning + reports (Phase 8), same prefix, same fall-through.
+  app.use("/api/agences", createAgenceOperationsRouter({ db, requireAuth }));
+  // Team, categories, agency profile (Phase 9), same prefix.
+  app.use("/api/agences", createAgenceGestionRouter({ db, requireAuth }));
+  // Maintenance history + next-due alerts (v1.1), same prefix.
+  app.use(
+    "/api/agences",
+    createMaintenanceRecordsRouter({ db, requireAuth }),
+  );
+  // Agency client files derived from reservations (v1.1).
+  app.use("/api/agences", createAgenceClientsRouter({ db, requireAuth }));
+  // Derived notifications, role-aware (Phase 8).
+  app.use("/api/notifications", createNotificationsRouter({ db, requireAuth }));
   app.use("/api/admin", createAdminRouter({ db, requireAuth }));
   app.use(
     "/api/reservations",
-    createReservationsRouter({ db, requireAuth }),
+    createReservationsRouter({ db, requireAuth, limiters }),
+  );
+  // Inspections + manual payments (Phase 9), same prefix.
+  app.use(
+    "/api/reservations",
+    createReservationOperationsRouter({ db, requireAuth }),
+  );
+  // Printable invoice / contract data (v1.1), same prefix.
+  app.use(
+    "/api/reservations",
+    createReservationDocumentRouter({ db, requireAuth }),
   );
 
   app.get("/api/openapi.json", (_req, res) => res.json(openApiDocument));

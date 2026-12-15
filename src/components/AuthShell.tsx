@@ -1,69 +1,71 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { LanguageToggle, useLanguage } from "../i18n/LanguageContext";
+import { ThemeToggle } from "../theme/ThemeContext";
 import { Logo } from "./Logo";
 
 /**
- * Split layout for connexion / inscription / API indisponible:
- * a deep-green brand panel (logo, the road, three concrete facts)
- * beside the form on paper. On mobile the panel becomes a compact
- * band on top so the form stays first.
+ * Auth layout: form on the left, the night hero image on the right
+ * (desktop). On mobile the image becomes a slim navy banner so the
+ * form stays first and fully usable at 360px.
  */
-export function AuthShell({ children }: { children: ReactNode }) {
+export function AuthShell({
+  children,
+  standalone = false,
+}: {
+  children: ReactNode;
+  /**
+   * True only when the shell renders without the public Layout
+   * header (the API-unavailable screen): then it carries its own
+   * logo + theme/language toggles. Inside the Layout those already
+   * exist in the header — repeating them was a duplicate-control
+   * catch, so the default shows neither.
+   */
+  standalone?: boolean;
+}) {
+  const { t } = useLanguage();
   return (
-    <div className="mx-auto grid w-full max-w-7xl lg:min-h-[calc(100vh-4.5rem)] lg:grid-cols-[0.9fr_1.1fr]">
-      <aside className="relative overflow-hidden bg-green px-5 py-8 text-paper sm:px-8 lg:flex lg:flex-col lg:justify-between lg:py-12">
-        <Link to="/" aria-label="Sayara — accueil" className="inline-block text-paper">
-          <Logo tagline />
-        </Link>
-
-        <div className="mt-8 hidden lg:block">
-          <p className="font-display text-3xl font-medium leading-snug">
-            « Le dossier client suit le conducteur, d'une agence à
-            l'autre. »
-          </p>
-          <ul className="mt-8 space-y-3 text-sm leading-relaxed text-paper/80">
-            <li className="border-t border-line-dark pt-3">
-              Casablanca — Marrakech — Agadir, un seul compte.
-            </li>
-            <li className="border-t border-line-dark pt-3">
-              Prix et caution en dirhams, affichés avant la demande.
-            </li>
-            <li className="border-t border-line-dark pt-3">
-              Chaque agence ne voit que ses propres véhicules et clients.
-            </li>
-          </ul>
-        </div>
-
-        {/* the road, small, at the foot of the panel */}
-        <svg
-          viewBox="0 0 320 90"
-          className="mt-8 hidden w-full max-w-xs lg:block"
+    <div className="grid lg:min-h-[calc(100vh-4.5rem)] lg:grid-cols-[1.05fr_1fr]">
+      <div className="relative bg-navy text-white lg:order-2">
+        <img
+          src="/hero-night-1280.webp"
+          srcSet="/hero-night-768.webp 768w, /hero-night-1280.webp 1280w"
+          sizes="(min-width: 1024px) 50vw, 100vw"
+          alt={t("home.heroAlt")}
+          className="h-40 w-full object-cover object-[72%_80%] sm:h-52 lg:absolute lg:inset-0 lg:h-full"
+        />
+        <div
           aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M14 74 C 90 74, 110 18, 168 18 C 226 18, 240 58, 306 58"
-            fill="none"
-            stroke="#F7F3EC"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="M14 74 C 90 74, 110 18, 168 18 C 226 18, 240 58, 306 58"
-            fill="none"
-            stroke="#C98A2D"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeDasharray="1 11"
-          />
-          <circle cx="14" cy="74" r="5" fill="#C98A2D" />
-          <circle cx="168" cy="18" r="5" fill="#C98A2D" />
-          <circle cx="306" cy="58" r="5" fill="#C98A2D" />
-        </svg>
-      </aside>
+          className="absolute inset-0 bg-gradient-to-t from-navy/90 via-navy/25 to-transparent"
+        />
+        <div className="absolute inset-x-0 bottom-0 hidden p-10 lg:block">
+          <p className="text-[0.72rem] font-bold uppercase tracking-[0.22em] text-amber">
+            {t("home.eyebrow")}
+          </p>
+          <p className="mt-3 max-w-md font-display text-3xl font-extrabold leading-tight tracking-tight">
+            {t("home.title")}
+          </p>
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-cloud-muted">
+            {t("home.demoNote")}
+          </p>
+        </div>
+      </div>
 
-      <div className="flex items-start justify-center px-5 py-10 sm:px-8 lg:items-center lg:py-16">
-        <div className="w-full max-w-md">{children}</div>
+      <div className="flex flex-col px-5 py-10 sm:px-10 lg:order-1 lg:justify-center lg:py-14">
+        <div className="mx-auto w-full max-w-md">
+          {standalone && (
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
+              <Link to="/" aria-label={t("nav.homeAria")} className="text-heading">
+                <Logo />
+              </Link>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-navy p-1">
+                <ThemeToggle />
+                <LanguageToggle />
+              </span>
+            </div>
+          )}
+          {children}
+        </div>
       </div>
     </div>
   );

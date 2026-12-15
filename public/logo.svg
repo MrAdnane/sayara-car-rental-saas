@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 56" role="img" aria-label="Sayara — Location multi-agences au Maroc">
   <path d="M42 9H24a8.5 8.5 0 0 0 0 17h9a8.5 8.5 0 0 1 0 17H15"
-        fill="none" stroke="#123B2F" stroke-width="6.5" stroke-linecap="round"/>
-  <circle cx="46" cy="9" r="4" fill="#C98A2D"/>
-  <text x="64" y="33" font-family="Fraunces, Georgia, 'Times New Roman', serif"
-        font-size="32" font-weight="600" letter-spacing="-0.5" fill="#123B2F">Sayara</text>
+        fill="none" stroke="#07182E" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="46" cy="9" r="4" fill="#E8A33D"/>
+  <text x="64" y="33" font-family="Inter, system-ui, sans-serif"
+        font-size="32" font-weight="800" letter-spacing="-1" fill="#07182E">Sayara</text>
   <text x="65" y="49" font-family="Inter, system-ui, sans-serif"
-        font-size="8.5" font-weight="600" letter-spacing="2.2" fill="#55615A">LOCATION MULTI-AGENCES AU MAROC</text>
+        font-size="8.5" font-weight="700" letter-spacing="2.2" fill="#4C6076">LOCATION MULTI-AGENCES AU MAROC</text>
 </svg>

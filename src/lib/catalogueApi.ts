@@ -19,7 +19,7 @@ import {
 } from "./catalogue";
 import { demoVehicles } from "./demoCatalogue";
 import { ApiError, apiFetch } from "./api";
-import type { CatalogueVehicle } from "./types";
+import type { CatalogueVehicle, VehiclePhoto } from "./types";
 
 export interface CatalogueResult {
   vehicles: CatalogueVehicle[];
@@ -76,6 +76,8 @@ export async function fetchCatalogue(
 
 export interface VehicleDetailResult {
   vehicle: CatalogueVehicle | null;
+  /** Uploaded gallery photos (detail only; empty in demo preview). */
+  photos: VehiclePhoto[];
   /** Free for the chosen dates (API answer, or always true in demo). */
   available: boolean;
   demo: boolean;
@@ -89,18 +91,24 @@ export async function fetchVehicleDetail(
     const data = await apiFetch<{
       vehicle: CatalogueVehicle;
       available: boolean;
+      photos?: VehiclePhoto[];
     }>(`/api/vehicules/${vehicleId}?${queryString(filters)}`, {
       auth: false,
     });
-    return { vehicle: data.vehicle, available: data.available, demo: false };
+    return {
+      vehicle: data.vehicle,
+      photos: data.photos ?? [],
+      available: data.available,
+      demo: false,
+    };
   } catch (error) {
     if (error instanceof ApiError && error.network) {
       const vehicle =
         demoVehicles.find((v) => v.vehicle_id === vehicleId) ?? null;
-      return { vehicle, available: vehicle !== null, demo: true };
+      return { vehicle, photos: [], available: vehicle !== null, demo: true };
     }
     if (error instanceof ApiError && error.status === 404) {
-      return { vehicle: null, available: false, demo: false };
+      return { vehicle: null, photos: [], available: false, demo: false };
     }
     throw error;
   }

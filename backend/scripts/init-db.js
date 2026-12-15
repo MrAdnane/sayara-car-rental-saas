@@ -6,7 +6,11 @@
 // the existing Neon database: the schema is only created on an empty
 // database, the Phase 5 migration is idempotent (adds the mileage /
 // photo columns if missing, rebuilds the public view, deletes
-// nothing), and the seed only inserts rows that do not exist yet.
+// nothing), the v1.1 photo migration is idempotent (relaxes the
+// photo_url check, adds the gallery primary flag, backfills the
+// seeded local photos only where photo_url is still empty, creates
+// the maintenance_records history table if missing), and the
+// seed only inserts rows that do not exist yet.
 // Users, agencies, vehicles and reservations are preserved.
 
 import { readFile } from "node:fs/promises";
@@ -49,9 +53,24 @@ try {
   await db.query(migration);
   console.log("ok - migration Phase 5 (backend/db/phase5-migration.sql)");
 
+  // v1.1 runs before the seed so the seeded local photo paths pass
+  // the relaxed check on an existing database, and again after it so
+  // a fresh database also gets the backfill guarantee. Idempotent:
+  // an agency's own photo is never overwritten.
+  const v11 = await readFile(
+    join(backendDir, "db/v11-migration.sql"),
+    "utf8",
+  );
+  await db.query(v11);
+
   const seed = await readFile(join(backendDir, "db/seed.sql"), "utf8");
   await db.query(seed);
   console.log("ok - données de démonstration (backend/db/seed.sql)");
+
+  await db.query(v11);
+  console.log(
+    "ok - migration v1.1 photos + historique entretien (backend/db/v11-migration.sql)",
+  );
 
   const counts = await db.query(
     `select

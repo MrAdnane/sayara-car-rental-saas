@@ -3,11 +3,12 @@
  *
  * The mark is a single road that folds into an "S" (Sayara, سيارة),
  * drawn as one thick stroke so it stays legible at favicon size.
- * The sand dot is the departure point — the pin on the map where
- * the trip starts. No car pictogram, no gradient, no container box.
+ * The amber dot is the departure point — the pin on the map where
+ * the trip starts, echoing the night-lamp amber of the identity.
+ * No car pictogram, no gradient, no container box.
  *
  * Colour comes from `currentColor` for the road, so the same mark
- * works in deep green on paper and in paper on deep green.
+ * works in navy on white and in white on navy.
  */
 export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
   return (
@@ -24,20 +25,26 @@ export function LogoMark({ className = "h-9 w-9" }: { className?: string }) {
         strokeWidth="6"
         strokeLinecap="round"
       />
-      <circle cx="38.5" cy="9" r="3.5" className="fill-sand" />
+      <circle cx="38.5" cy="9" r="3.5" className="fill-amber" />
     </svg>
   );
 }
 
 interface LogoProps {
-  /** Show the "Location multi-agences au Maroc" line under the name. */
+  /** Show the tagline under the name (translated by the caller). */
   tagline?: boolean;
+  taglineText?: string;
   /** Compact mark-only version (favicon-style placements). */
   markOnly?: boolean;
   className?: string;
 }
 
-export function Logo({ tagline = false, markOnly = false, className = "" }: LogoProps) {
+export function Logo({
+  tagline = false,
+  taglineText = "Location multi-agences au Maroc",
+  markOnly = false,
+  className = "",
+}: LogoProps) {
   if (markOnly) {
     return (
       <span className={`inline-flex ${className}`} role="img" aria-label="Sayara">
@@ -47,14 +54,14 @@ export function Logo({ tagline = false, markOnly = false, className = "" }: Logo
   }
   return (
     <span className={`inline-flex items-center gap-2.5 ${className}`}>
-      <LogoMark className="h-9 w-9 shrink-0" />
+      <LogoMark className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
       <span className="leading-none">
-        <span className="block font-display text-[1.55rem] font-semibold tracking-tight">
+        <span className="block font-display text-[1.35rem] sm:text-[1.55rem] font-extrabold tracking-tight">
           Sayara
         </span>
         {tagline && (
-          <span className="mt-1 block text-[0.62rem] font-semibold uppercase tracking-[0.18em] opacity-70">
-            Location multi-agences au Maroc
+          <span className="mt-1 block text-[0.62rem] font-bold uppercase tracking-[0.18em] opacity-70">
+            {taglineText}
           </span>
         )}
       </span>

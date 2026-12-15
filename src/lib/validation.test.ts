@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   authErrorMessage,
   normalizePhone,
+  validateAgencyProfile,
   validateAgencyRequest,
   validateLogin,
+  validatePasswordChange,
+  validateProfile,
   validateRegister,
 } from "./validation";
 
@@ -82,5 +85,68 @@ describe("helpers", () => {
     ).toContain("déjà");
     expect(authErrorMessage("Failed to fetch")).toContain("serveur");
     expect(authErrorMessage("")).toContain("erreur");
+  });
+});
+
+describe("validateProfile (Phase 9)", () => {
+  it("accepts a name and an optional Moroccan phone", () => {
+    expect(
+      validateProfile({ fullName: "Yasmine Alaoui", phone: "0612345678" }),
+    ).toEqual({});
+    expect(validateProfile({ fullName: "Yasmine Alaoui", phone: "" })).toEqual(
+      {},
+    );
+    expect(
+      validateProfile({
+        fullName: "Yasmine Alaoui",
+        phone: "+212 612-345-678",
+      }),
+    ).toEqual({});
+  });
+
+  it("rejects a short name and a bad phone", () => {
+    const errors = validateProfile({ fullName: "Y", phone: "12345" });
+    expect(errors.fullName).toBeTruthy();
+    expect(errors.phone).toBeTruthy();
+  });
+});
+
+describe("validatePasswordChange (Phase 9)", () => {
+  const valid = {
+    current: "ancien-mot-de-passe",
+    next: "nouveau-mot-de-passe",
+    confirm: "nouveau-mot-de-passe",
+  };
+
+  it("accepts a confirmed new password of 8+ characters", () => {
+    expect(validatePasswordChange(valid)).toEqual({});
+  });
+
+  it("rejects missing current, short new, same new, mismatched confirm", () => {
+    expect(validatePasswordChange({ ...valid, current: "" }).current).toBeTruthy();
+    expect(
+      validatePasswordChange({ ...valid, next: "court", confirm: "court" }).next,
+    ).toBeTruthy();
+    expect(
+      validatePasswordChange({
+        ...valid,
+        next: valid.current,
+        confirm: valid.current,
+      }).next,
+    ).toBeTruthy();
+    expect(
+      validatePasswordChange({ ...valid, confirm: "autre-chose" }).confirm,
+    ).toBeTruthy();
+  });
+});
+
+describe("validateAgencyProfile (Phase 9)", () => {
+  it("requires a name and a city", () => {
+    expect(
+      validateAgencyProfile({ name: "Casa Wheels", city: "Casablanca" }),
+    ).toEqual({});
+    const errors = validateAgencyProfile({ name: "", city: "X" });
+    expect(errors.name).toBeTruthy();
+    expect(errors.city).toBeTruthy();
   });
 });

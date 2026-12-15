@@ -1,15 +1,54 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Set the theme before first paint so there is no flash of
+      // the wrong one. Dark is the default; only a saved "light"
+      // choice opts out. Mirrors resolveTheme in src/lib/theme.ts.
+      try {
+        document.documentElement.dataset.theme =
+          localStorage.getItem("sayara-theme") === "light"
+            ? "light"
+            : "dark";
+      } catch (e) {
+        document.documentElement.dataset.theme = "dark";
+      }
+      document.documentElement.style.colorScheme =
+        document.documentElement.dataset.theme;
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="theme-color" content="#123B2F" />
+    <link
+      rel="preload"
+      as="image"
+      href="/hero-night-1280.webp"
+      imagesrcset="/hero-night-768.webp 768w, /hero-night-1280.webp 1280w, /hero-night-1920.webp 1920w"
+      imagesizes="100vw"
+      type="image/webp"
+    />
+    <meta name="theme-color" content="#07182E" />
     <meta
       name="description"
       content="Sayara réunit des agences de location locales au Maroc : un seul compte client pour louer d'une ville à l'autre, et un espace privé pour chaque agence."
     />
     <title>Sayara — Location multi-agences au Maroc</title>
+    <!-- OpenGraph basics. og:image is a root-relative path until the
+         production domain exists; make it absolute with the real
+         https://<projet>.vercel.app URL at deploy time. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:site_name" content="Sayara" />
+    <meta
+      property="og:title"
+      content="Sayara — Location multi-agences au Maroc"
+    />
+    <meta
+      property="og:description"
+      content="Sayara réunit des agences de location locales au Maroc : un seul compte client pour louer d'une ville à l'autre, et un espace privé pour chaque agence."
+    />
+    <meta property="og:image" content="/hero-night-1280.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>

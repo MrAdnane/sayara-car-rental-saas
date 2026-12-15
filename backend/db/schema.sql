@@ -134,9 +134,16 @@ create table vehicles (
   fuel text not null check (fuel in ('petrol', 'diesel', 'hybrid', 'electric')),
   seats int not null default 5 check (seats between 2 and 12),
   mileage_km int not null default 0 check (mileage_km >= 0),
-  -- Photo by URL only in Phase 5 (no upload storage provider yet).
-  -- Null means the catalogue shows the hand-drawn silhouette.
-  photo_url text check (photo_url is null or photo_url ~ '^https?://'),
+  -- Primary photo: an http(s) URL set by the agency, a same-origin
+  -- local path (/cars/... seeded photos, docs/PHOTO-CREDITS.md) or an
+  -- uploaded image stored as a data URI (mirrored from the primary
+  -- vehicle_photos row by the API). Null = hand-drawn silhouette.
+  photo_url text constraint vehicles_photo_url_format check (
+    photo_url is null
+    or photo_url ~ '^https?://'
+    or photo_url ~ '^/([^/[:space:]][^[:space:]]*)?$'
+    or photo_url ~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'
+  ),
   daily_price numeric(12, 2) not null check (daily_price > 0),
   deposit numeric(12, 2) not null default 0 check (deposit >= 0),
   status vehicle_status not null default 'active',
@@ -151,12 +158,26 @@ create unique index vehicles_plate_unique_per_agency
   on vehicles (agency_id, plate_number)
   where deleted_at is null;
 
+-- Uploaded gallery photos, stored as data URIs (no external storage
+-- provider in this scope; API caps: 8 per vehicle, 600 KB each).
+-- At most one primary per vehicle; the API mirrors the primary into
+-- vehicles.photo_url so list payloads carry only the primary photo.
 create table vehicle_photos (
   id uuid primary key default gen_random_uuid(),
   vehicle_id uuid not null references vehicles (id) on delete cascade,
-  storage_path text not null,
+  storage_path text not null
+    constraint vehicle_photos_storage_format
+    check (storage_path ~ '^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'),
   sort_order int not null default 0
+    constraint vehicle_photos_sort_order_nonneg check (sort_order >= 0),
+  is_primary boolean not null default false,
+  created_at timestamptz not null default now()
 );
+
+create unique index vehicle_photos_one_primary
+  on vehicle_photos (vehicle_id) where is_primary;
+create index idx_vehicle_photos_vehicle
+  on vehicle_photos (vehicle_id, sort_order);
 
 -- storage_path is nullable: the seed records expiry dates before any
 -- file upload exists.
@@ -180,6 +201,43 @@ create table maintenance_blocks (
   created_at timestamptz not null default now(),
   check (ends_at > starts_at)
 );
+
+-- Completed maintenance history (v1.1): work actually done (vidange,
+-- brakes, tyres...), as opposed to maintenance_blocks above, which
+-- are FUTURE unavailability periods. A record never hides a vehicle
+-- from the catalogue; next_due_km / next_due_date only feed the
+-- agency due alerts (<= 1 000 km or <= 30 days, or overdue), and
+-- only the latest record of each type per vehicle can alert.
+create table maintenance_records (
+  id uuid primary key default gen_random_uuid(),
+  vehicle_id uuid not null references vehicles (id) on delete cascade,
+  service_date date not null,
+  type text not null constraint maintenance_records_type_check check (
+    type in ('oil_change', 'brakes', 'tires', 'battery',
+             'suspension', 'engine', 'other')
+  ),
+  odometer_km int not null
+    constraint maintenance_records_odometer_check
+    check (odometer_km between 0 and 2000000),
+  provider text not null default '',
+  cost numeric(12, 2)
+    constraint maintenance_records_cost_check
+    check (cost is null or cost >= 0),
+  notes text not null default '',
+  next_due_km int
+    constraint maintenance_records_next_due_km_check
+    check (next_due_km is null
+           or (next_due_km > odometer_km and next_due_km <= 2000000)),
+  next_due_date date
+    constraint maintenance_records_next_due_date_check
+    check (next_due_date is null or next_due_date > service_date),
+  created_by uuid references users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index idx_maintenance_records_vehicle
+  on maintenance_records (vehicle_id, type, service_date desc);
 
 -- ---------------------------------------------------------------------
 -- Clients and reservations
@@ -325,6 +383,9 @@ create trigger trg_vehicles_updated_at before update on vehicles
 create trigger trg_client_documents_updated_at before update on client_documents
   for each row execute function set_updated_at();
 create trigger trg_reservations_updated_at before update on reservations
+  for each row execute function set_updated_at();
+create trigger trg_maintenance_records_updated_at
+  before update on maintenance_records
   for each row execute function set_updated_at();
 
 -- Server-side pricing: whatever price a caller sends is overwritten

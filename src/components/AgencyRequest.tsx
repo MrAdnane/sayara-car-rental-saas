@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { apiFetch } from "../lib/api";
 import { normalizePhone, validateAgencyRequest, type FieldErrors } from "../lib/validation";
 import { Alert, Field, StatusBadge, btnPrimary } from "./ui";
+import { useLanguage } from "../i18n/LanguageContext";
 
 /**
  * "Devenir agence partenaire": POST /api/agences/demande creates a
@@ -12,6 +13,7 @@ import { Alert, Field, StatusBadge, btnPrimary } from "./ui";
  * real status is shown instead of the form.
  */
 export function AgencyRequest() {
+  const { lang, t } = useLanguage();
   const { membership, refresh } = useAuth();
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
@@ -23,35 +25,31 @@ export function AgencyRequest() {
   if (membership?.agency) {
     const agency = membership.agency;
     return (
-      <section className="border border-line bg-surface p-6 sm:p-8">
+      <section className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="font-display text-2xl font-semibold tracking-tight text-green-deep">Votre agence</h2>
+          <h2 className="font-display text-2xl font-extrabold tracking-tight text-heading">{t("agencyRequest.yourAgency")}</h2>
           <StatusBadge status={agency.status} />
         </div>
         <p className="mt-2 text-muted">
           <strong>{agency.name}</strong> — {agency.city} (
-          {membership.role === "owner" ? "propriétaire" : "agent"})
+          {membership.role === "owner"
+            ? t("agencyRequest.owner")
+            : t("agencyRequest.agent")}
+          )
         </p>
         {agency.status === "pending" && (
-          <p className="mt-2 text-sm text-muted">
-            Votre demande est en attente de validation par
-            l'administration de la plateforme. Vous pourrez gérer votre
-            flotte dès l'approbation.
-          </p>
+          <p className="mt-2 text-sm text-muted">{t("agencyRequest.pending")}</p>
         )}
         {agency.status === "approved" && (
           <p className="mt-2 text-sm text-muted">
-            Votre agence est approuvée.{" "}
-            <Link to="/espace-agence" className="font-semibold text-green underline decoration-sand decoration-2 underline-offset-4">
-              Ouvrir l'espace agence
+            {t("agencyRequest.approved")}{" "}
+            <Link to="/espace-agence" className="font-semibold text-heading underline decoration-amber decoration-2 underline-offset-4">
+              {t("agencyRequest.openSpace")}
             </Link>
           </p>
         )}
         {agency.status === "suspended" && (
-          <p className="mt-2 text-sm text-muted">
-            Votre agence est suspendue et n'apparaît plus dans le
-            catalogue public. Contactez l'administration de la plateforme.
-          </p>
+          <p className="mt-2 text-sm text-muted">{t("agencyRequest.suspended")}</p>
         )}
       </section>
     );
@@ -59,7 +57,7 @@ export function AgencyRequest() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const fieldErrors = validateAgencyRequest({ name, city, phone });
+    const fieldErrors = validateAgencyRequest({ name, city, phone }, lang);
     setErrors(fieldErrors);
     setFormError(null);
     if (Object.keys(fieldErrors).length > 0) return;
@@ -79,7 +77,7 @@ export function AgencyRequest() {
       setFormError(
         error instanceof Error
           ? error.message
-          : "La demande n'a pas pu être envoyée. Réessayez dans un instant.",
+          : t("agencyRequest.error"),
       );
     } finally {
       setSubmitting(false);
@@ -87,18 +85,14 @@ export function AgencyRequest() {
   }
 
   return (
-    <section className="border border-line bg-surface p-6 sm:p-8">
-      <h2 className="font-display text-2xl font-semibold tracking-tight text-green-deep">Devenir agence partenaire</h2>
-      <p className="mt-1 text-sm text-muted">
-        Vous gérez une agence de location ? Envoyez votre demande :
-        elle sera validée par l'administration avant l'ouverture de
-        votre espace agence.
-      </p>
+    <section className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
+      <h2 className="font-display text-2xl font-extrabold tracking-tight text-heading">{t("agencyRequest.title")}</h2>
+      <p className="mt-1 text-sm text-muted">{t("agencyRequest.text")}</p>
       <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
         {formError && <Alert kind="error">{formError}</Alert>}
         <Field
           id="agency-name"
-          label="Nom de l'agence"
+          label={t("agencyRequest.name")}
           type="text"
           autoComplete="organization"
           required
@@ -109,7 +103,7 @@ export function AgencyRequest() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             id="agency-city"
-            label="Ville"
+            label={t("agencyRequest.city")}
             type="text"
             autoComplete="address-level2"
             required
@@ -119,7 +113,7 @@ export function AgencyRequest() {
           />
           <Field
             id="agency-phone"
-            label="Téléphone de l'agence"
+            label={t("agencyRequest.phone")}
             type="tel"
             autoComplete="tel"
             placeholder="0612345678"
@@ -134,7 +128,7 @@ export function AgencyRequest() {
           disabled={submitting}
           className={btnPrimary}
         >
-          {submitting ? "Envoi de la demande…" : "Envoyer la demande"}
+          {submitting ? t("agencyRequest.sending") : t("agencyRequest.send")}
         </button>
       </form>
     </section>

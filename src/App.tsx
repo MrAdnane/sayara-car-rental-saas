@@ -1,32 +1,70 @@
+import { Suspense, lazy } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 import { Layout } from "./components/Layout";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { AREA_ROLES } from "./lib/roles";
-import { Eyebrow, btnPrimary } from "./components/ui";
+import { Eyebrow, Spinner, btnPrimary, btnSecondary } from "./components/ui";
+import { useLanguage } from "./i18n/LanguageContext";
 import { Landing } from "./pages/Landing";
-import { Catalogue } from "./pages/Catalogue";
-import { VehicleDetail } from "./pages/VehicleDetail";
-import { Login } from "./pages/Login";
-import { Register } from "./pages/Register";
-import { ClientHome } from "./pages/ClientHome";
-import { AgencyHome } from "./pages/AgencyHome";
-import { AdminHome } from "./pages/AdminHome";
+
+// Route-level code splitting (Phase 10): the landing page ships in
+// the main bundle; every other screen loads on first visit, so a
+// catalogue visitor never downloads the agency managers.
+const Catalogue = lazy(() =>
+  import("./pages/Catalogue").then((m) => ({ default: m.Catalogue })),
+);
+const VehicleDetail = lazy(() =>
+  import("./pages/VehicleDetail").then((m) => ({
+    default: m.VehicleDetail,
+  })),
+);
+const Login = lazy(() =>
+  import("./pages/Login").then((m) => ({ default: m.Login })),
+);
+const Register = lazy(() =>
+  import("./pages/Register").then((m) => ({ default: m.Register })),
+);
+const ClientHome = lazy(() =>
+  import("./pages/ClientHome").then((m) => ({ default: m.ClientHome })),
+);
+const AgencyHome = lazy(() =>
+  import("./pages/AgencyHome").then((m) => ({ default: m.AgencyHome })),
+);
+const AdminHome = lazy(() =>
+  import("./pages/AdminHome").then((m) => ({ default: m.AdminHome })),
+);
+const ReservationDocument = lazy(() =>
+  import("./pages/ReservationDocument").then((m) => ({
+    default: m.ReservationDocument,
+  })),
+);
+const BecomeAgency = lazy(() =>
+  import("./pages/BecomeAgency").then((m) => ({
+    default: m.BecomeAgency,
+  })),
+);
 
 function NotFound() {
+  const { t } = useLanguage();
   return (
     <div className="mx-auto w-full max-w-2xl space-y-4 px-5 py-16 sm:px-8">
-      <Eyebrow>Erreur 404</Eyebrow>
-      <h1 className="font-display text-4xl font-semibold tracking-tight text-green-deep">Page introuvable</h1>
-      <p className="text-muted">
-        Cette page n'existe pas. Le catalogue des véhicules, lui, est
-        bien ouvert.
+      <p
+        aria-hidden="true"
+        className="font-display text-7xl font-extrabold tracking-tight text-blue-pale"
+      >
+        404
       </p>
+      <Eyebrow>{t("notFound.eyebrow")}</Eyebrow>
+      <h1 className="font-display text-4xl font-extrabold tracking-tight text-heading">
+        {t("notFound.title")}
+      </h1>
+      <p className="text-muted">{t("notFound.text")}</p>
       <div className="flex flex-wrap gap-3">
         <Link to="/vehicules" className={btnPrimary}>
-          Voir les véhicules
+          {t("notFound.vehicles")}
         </Link>
-        <Link to="/" className={btnPrimary}>
-          Retour à l'accueil
+        <Link to="/" className={btnSecondary}>
+          {t("notFound.home")}
         </Link>
       </div>
     </div>
@@ -35,6 +73,13 @@ function NotFound() {
 
 export default function App() {
   return (
+    <Suspense
+      fallback={
+        <div className="mx-auto w-full max-w-7xl px-5 py-14 sm:px-8">
+          <Spinner />
+        </div>
+      }
+    >
     <Routes>
       <Route element={<Layout />}>
         <Route index element={<Landing />} />
@@ -52,9 +97,25 @@ export default function App() {
         <Route element={<ProtectedRoute allowed={AREA_ROLES["/admin"]} />}>
           <Route path="/admin" element={<AdminHome />} />
         </Route>
+        <Route
+          element={
+            <ProtectedRoute allowed={AREA_ROLES["/reservations/:id/document"]} />
+          }
+        >
+          <Route
+            path="/reservations/:id/document"
+            element={<ReservationDocument />}
+          />
+        </Route>
+        <Route
+          element={<ProtectedRoute allowed={AREA_ROLES["/devenir-agence"]} />}
+        >
+          <Route path="/devenir-agence" element={<BecomeAgency />} />
+        </Route>
 
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }
