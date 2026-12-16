@@ -6,18 +6,17 @@ manages its own fleet and reservations in a private space, and
 clients book across agencies with a single account.
 
 This is Project 3 of my portfolio, finished as **v1.1.0** (all
-eleven phases built and tested locally; Phase 11 added real vehicle
+eleven phases built and tested, deployed on Vercel; Phase 11 added real vehicle
 photos with an agency upload gallery, maintenance history with
 oil-change due alerts, agency client files, a printable
 invoice/contract, and rate limiting — see `docs/PHASE11.md`). I built it database first, in
 phases, because the hard part of a SaaS is not the screens — it is
 proving that one agency can never see another agency's data.
 
-> **Live demo:** not deployed yet. Deployment is prepared (one
-> Vercel project, see `docs/DEPLOYMENT.md`) but no live link is
-> claimed until it is pushed, deployed and verified. Demo agencies
-> and vehicles are fictional and labelled as such; payment happens
-> at the agency, never online.
+> **Live demo:** https://sayara-car-rental-saas.vercel.app
+>
+> Demo agencies and vehicles are fictional and labelled as such;
+> payment happens at the agency, never online.
 
 ## Stack
 
@@ -211,7 +210,7 @@ npm run demo:users                # create / update the accounts
 
 Demo e-mails default to fictional `@demo.example.com` addresses.
 
-## Deployment (prepared, not done yet)
+## Deployment
 
 One Vercel project from the repo root: Vite build as static files
 plus `api/index.js` (serverless function reusing the same Express
@@ -224,8 +223,8 @@ Vercel URL). No `PORT`, no `VITE_API_URL`. The seeded photos in
 configure. Before deploying v1.1 over an existing database, run
 `npm run db:init` **once** against Neon (idempotent v1.1 migration,
 deletes nothing; safest before the push). Guide and verification
-checklist: `docs/DEPLOYMENT.md`. This section will carry the
-verified live link once it exists.
+checklist: `docs/DEPLOYMENT.md`. Live at
+https://sayara-car-rental-saas.vercel.app.
 
 ## Honest limits — what v1.1.0 deliberately does not do
 
